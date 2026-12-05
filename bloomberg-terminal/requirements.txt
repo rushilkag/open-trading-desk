@@ -1,0 +1,15 @@
+openbb
+openbb-yfinance
+textual
+textual-dev
+textual-plotext
+yfinance
+ccxt
+feedparser
+shapely
+# Kronos forecast panel (optional: the rest of the screen works without these)
+torch
+einops
+huggingface_hub
+safetensors
+tqdm
