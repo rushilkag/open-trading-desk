@@ -1,0 +1,41 @@
+Screen { background: #000000; color: #ececec; }
+
+#cmdbar { height: 1; background: #000000; }
+#logo { width: 3; background: #2f6fed; color: #000000; text-style: bold; }
+#cmd { width: 1fr; height: 1; border: none; padding: 0 1; background: #06102a; color: #ffffff; }
+#cmd:focus { border: none; background: #0a1a44; }
+#clock { width: auto; padding: 0 0 0 2; color: #ececec; }
+
+#menubar { height: 1; background: #6e1a1e; }
+.menu { width: auto; padding: 0 3; color: #f0d9b5; background: #6e1a1e; }
+.menu.active { background: #e2b07a; color: #000000; text-style: bold; }
+#menufill { width: 1fr; background: #6e1a1e; }
+
+#row1 { height: 15; }
+#row2 { height: 14; }
+#p_idx, #p_mac { width: 37fr; }
+#p_stk, #p_btc { width: 31fr; }
+#p_map, #p_top { width: 32fr; }
+#p_news { height: 1fr; }
+
+.panel { border-right: solid #2a2a2a; border-top: solid #2a2a2a; padding: 0; }
+.ptitle { height: 1; width: 1fr; background: #141414; color: #ececec; }
+#newshead .ptitle { width: auto; }
+#newshead { height: 1; background: #141414; }
+#newsfill { width: 1fr; background: #141414; }
+
+.chips { height: 1; background: #0b0b0b; }
+.chip { width: auto; padding: 0 1; color: #ececec; background: #1c1c1c; margin-right: 1; }
+.chip:hover { background: #3a2a1a; }
+.chip.on { background: #6e1a1e; color: #ffffff; text-style: bold; }
+.newsfilter.on { background: #e2b07a; color: #000000; }
+#kronos { height: 1; width: 1fr; padding: 0 1; color: #e2b07a; }
+
+View { height: 1fr; }
+#btcplot { height: 1fr; }
+#feeds { height: 1; background: #0b0b0b; color: #ececec; padding: 0 1; }
+
+ChartScreen { align: center middle; background: #000000 60%; }
+#gpbox { width: 92%; height: 90%; background: #000000; border: solid #e2b07a; }
+#gpplot { height: 1fr; }
+#gpfoot { height: 1; padding: 0 1; }
