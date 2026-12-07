@@ -20,3 +20,18 @@ python check_feeds.py       # calls every feed once and prints panel / source / 
 
 `python app.py` runs it straight in your terminal instead of the browser.
 
+## What is on screen and where each number comes from
+
+| Panel | Source | Refresh |
+|---|---|---|
+| 11 world indices, 12 stocks, gold, oil, silver, dollar, EUR, JPY | Yahoo Finance (yfinance) | 30 s |
+| US 10Y | FRED `DGS10` through OpenBB with your key; otherwise Yahoo `^TNX`, labelled | 30 s |
+| BTC, ETH, SOL, XRP and the BTC chart | public exchange API through ccxt (Binance, else Kraken, else Coinbase) | 5 s quotes, 15 s candles |
+| World map: 33 countries coloured by their index % change | Yahoo Finance | 5 min |
+| News and top stories, tagged with the tickers they can move | public RSS: MarketWatch, WSJ Markets, BBC Business, CoinDesk, Cointelegraph | 2 min |
+| Forecast: 100 separate BTC paths, 44 five-minute candles ahead | Kronos-small on the last 400 closed 5m candles | each new candle, one run at a time |
+| `TICKER GP` chart: 2 years of daily candles + 50/200 day averages | OpenBB (Yahoo provider) | on demand |
+
+The `FEEDS` bar at the bottom shows the last successful call of every feed, and turns red when one fails.
+A cell with no live value shows `—`; nothing on screen is a placeholder number.
+
