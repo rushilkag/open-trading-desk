@@ -35,3 +35,19 @@ python check_feeds.py       # calls every feed once and prints panel / source / 
 The `FEEDS` bar at the bottom shows the last successful call of every feed, and turns red when one fails.
 A cell with no live value shows `—`; nothing on screen is a placeholder number.
 
+## Commands
+
+Type in the top line and press Enter: `NVDA GP`, `SPX GP`, `BTC GP`, `GC1 GP`, `EURUSD GP`. `Esc` closes
+the chart. `HELP` lists commands, `QUIT` exits. The tabs (World Map / Equity Move / …, 1D / 5D / …,
+All News / Equities / …) are clickable. The menu bar entries are labels only.
+
+## Notes
+
+- Kronos on a 4-core CPU takes roughly 7 to 10 minutes per run of 100 paths, so the paths on screen start from
+  a candle one or two bars back (the legend shows the start time). With a GPU it takes seconds.
+  The paths are samples from a model, not advice.
+- Delayed data: Yahoo index and stock quotes can lag the exchange by up to 15 minutes.
+- Fincept Terminal (the ready-made desktop terminal from the same guide) is a separate download:
+  https://github.com/Fincept-Corporation/FinceptTerminal/releases
+- `vendor/Kronos` is a copy of the Kronos model code (MIT licence, commit in `vendor/Kronos/COMMIT`).
+- `data/countries.geojson` is Natural Earth 1:110m (public domain).
