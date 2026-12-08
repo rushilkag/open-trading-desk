@@ -1,0 +1,6 @@
+.env
+summaries/
+freqtrade/user_data/logs/
+freqtrade/user_data/*.sqlite*
+hummingbot/data/
+hummingbot/logs/
