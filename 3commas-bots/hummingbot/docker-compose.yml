@@ -1,0 +1,21 @@
+# Hummingbot, one dedicated paper-trading bot. Based on the compose file in github.com/hummingbot/hummingbot.
+services:
+  hummingbot:
+    container_name: hummingbot
+    image: hummingbot/hummingbot:latest
+    restart: unless-stopped
+    init: true
+    environment:
+      # keystore password, read from .env next to this file. No exchange keys are stored: paper trade needs none.
+      - HBOT_PASSWORD=${HBOT_PASSWORD:?set HBOT_PASSWORD in .env}
+    volumes:
+      - ./conf:/home/hummingbot/conf
+      - ./logs:/home/hummingbot/logs
+      - ./data:/home/hummingbot/data
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    # the bot is the container's main process: `docker compose stop` shuts it down cleanly
+    command: hbot start conf_pure_mm_btc.yml --foreground
