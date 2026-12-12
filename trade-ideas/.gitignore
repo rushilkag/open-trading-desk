@@ -1,0 +1,11 @@
+.env
+.venv/
+.venv-rdagent/
+qlib/
+RD-Agent/
+live_data/
+mlruns/
+log/
+git_ignore_folder/
+pickle_cache/
+__pycache__/
