@@ -75,3 +75,40 @@ docker compose run --rm freqtrade lookahead-analysis --config user_data/config.j
 docker compose run --rm freqtrade recursive-analysis --config user_data/config.json --strategy DcaEmaRsi --timerange 20260601-20261223
 ```
 
+## The market maker (`hummingbot/conf/strategies/conf_pure_mm_btc.yml`)
+
+| Setting | Value |
+|---|---|
+| Strategy, market | `pure_market_making` on BTC-USDT |
+| Connector | `kraken_paper_trade` (real Kraken order book, simulated orders and wallet) |
+| Spread | 0.2% each side |
+| Order size | 0.001 BTC |
+| Refresh | every 30 s (`order_refresh_tolerance_pct: -1`, so orders are always replaced) |
+| Inventory skew | on, target 50% BTC, `inventory_range_multiplier: 10` |
+| Paper wallet | 0.05 BTC + 2,500 USDT, set in `conf/conf_client.yml` |
+
+The paper wallet is set to about $5,000 split evenly, because with hummingbot's default paper
+wallet (1 BTC + 100,000 USDT) the skew quotes only the buy side. The paper wallet starts again
+from these amounts each time the bot restarts.
+
+## Evening summary
+
+```bash
+python3 summary.py
+```
+
+Prints and saves `summaries/YYYY-MM-DD.md`: fills, fees, P&L after fees and open inventory for both
+bots. To run it every evening at 21:00, add this line with `crontab -e` (use your own folder):
+
+```
+0 21 * * * cd /path/to/3commas-bots && python3 summary.py >> summaries/cron.log 2>&1
+```
+
+To have it sent to your phone, copy `.env.example` to `.env` and add a Telegram bot token and chat id.
+
+## Exchanges
+
+Both bots only read public market data. The configs use the exchanges that were reachable and
+tested when this was built: OKX for freqtrade, Kraken for hummingbot. To use Binance instead, change
+`"name": "okx"` to `"binance"` in `freqtrade/user_data/config.json` (then download the data again)
+and `exchange: kraken_paper_trade` to `binance_paper_trade` in the hummingbot config.
