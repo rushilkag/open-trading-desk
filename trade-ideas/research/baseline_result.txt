@@ -1,0 +1,32 @@
+LightGBM Alpha158 benchmark on the S&P 500 (qrun configs/baseline_us_alpha158.yaml)
+Train 2008-2014, valid 2015-2016, test 2017-01-01 to 2020-08-01, top 50 stocks, 0.1% cost per side
+
+{'IC': np.float64(0.0066261572614070745),
+ 'ICIR': np.float64(0.06342118507339513),
+ 'Rank IC': np.float64(0.0047339610688892485),
+ 'Rank ICIR': np.float64(0.04528067350798656)}
+Downloading artifacts:   0%|          | 0/1 [00:00<?, ?it/s]Downloading artifacts:   0%|          | 0/1 [00:00<?, ?it/s]
+'The following are analysis results of benchmark return(1day).'
+                       risk
+mean               0.000508
+std                0.013132
+annualized_return  0.120839
+information_ratio  0.596487
+max_drawdown      -0.382494
+'The following are analysis results of the excess return without cost(1day).'
+                       risk
+mean              -0.000085
+std                0.005890
+annualized_return -0.020299
+information_ratio -0.223383
+max_drawdown      -0.196615
+'The following are analysis results of the excess return with cost(1day).'
+                       risk
+mean              -0.000200
+std                0.005889
+annualized_return -0.047689
+information_ratio -0.524933
+max_drawdown      -0.214037
+'The following are analysis results of indicators(1day).'
+     value
+ffr    1.0
