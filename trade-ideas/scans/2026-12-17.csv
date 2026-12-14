@@ -1,0 +1,21 @@
+data_date,side,rank,symbol,name,score,close,driver1,driver2,driver3
+2026-12-17,LONG,1,CHTR,Charter Communications,0.14,173.14,MIN60 (60-day low vs close) = 0.584,BETA20 (20-day price trend slope) = 0.0156,KLEN (today's high-low range) = 0.0485
+2026-12-17,LONG,2,NOW,ServiceNow,0.1098,79.14,ROC60 (price 60 days ago vs today) = 1.78,MAX10 (10-day high vs close) = 1.13,STD60 (60-day price volatility) = 0.337
+2026-12-17,LONG,3,NCLH,Norwegian Cruise Line Holdings,0.0588,18.24,MAX10 (10-day high vs close) = 1.07,STD60 (60-day price volatility) = 0.0853,MAX5 (5-day high vs close) = 1.07
+2026-12-17,LONG,4,APP,AppLovin,0.0582,450.08,MIN60 (60-day low vs close) = 0.5,ROC60 (price 60 days ago vs today) = 0.7,KLEN (today's high-low range) = 0.0527
+2026-12-17,LONG,5,ACN,Accenture,0.057,213.98,MAX10 (10-day high vs close) = 1.24,STD60 (60-day price volatility) = 0.116,MAX5 (5-day high vs close) = 1.14
+2026-12-17,LONG,6,JKHY,Jack Henry & Associates,0.0536,149.49,MAX10 (10-day high vs close) = 1.19,STD60 (60-day price volatility) = 0.0833,MAX5 (5-day high vs close) = 1.08
+2026-12-17,LONG,7,COIN,Coinbase,0.0481,92.87,ROC60 (price 60 days ago vs today) = 2.13,MAX10 (10-day high vs close) = 1.2,MAX5 (5-day high vs close) = 1.08
+2026-12-17,LONG,8,FICO,Fair Isaac,0.048,633.13,MAX10 (10-day high vs close) = 1.09,STD60 (60-day price volatility) = 0.0946,ROC60 (price 60 days ago vs today) = 1.39
+2026-12-17,LONG,9,WSM,"Williams-Sonoma, Inc.",0.0458,180.3,MAX10 (10-day high vs close) = 1.08,STD60 (60-day price volatility) = 0.152,QTLU10 (10-day upper price band vs close) = 1.05
+2026-12-17,LONG,10,TWLO,Twilio,0.0454,177.18,MAX10 (10-day high vs close) = 1.11,ROC60 (price 60 days ago vs today) = 1.64,STD60 (60-day price volatility) = 0.249
+2026-12-17,SHORT,1,P,Everpure,-0.1718,127.02,STD5 (5-day price volatility) = 0.0763,QTLU10 (10-day upper price band vs close) = 0.904,BETA5 (5-day price trend slope) = 0.0453
+2026-12-17,SHORT,2,ORCL,Oracle Corporation,-0.1559,120.01,STD5 (5-day price volatility) = 0.0798,QTLU10 (10-day upper price band vs close) = 0.909,QTLD5 (5-day lower price band vs close) = 0.819
+2026-12-17,SHORT,3,BE,Bloom Energy,-0.1491,212.21,STD5 (5-day price volatility) = 0.0733,QTLU10 (10-day upper price band vs close) = 0.936,QTLD5 (5-day lower price band vs close) = 0.832
+2026-12-17,SHORT,4,LRCX,Lam Research,-0.1307,199.65,STD5 (5-day price volatility) = 0.0554,QTLD5 (5-day lower price band vs close) = 0.871,ROC5 (price 5 days ago vs today) = 0.891
+2026-12-17,SHORT,5,TER,Teradyne,-0.1273,255.2,STD5 (5-day price volatility) = 0.0603,QTLD5 (5-day lower price band vs close) = 0.861,QTLU10 (10-day upper price band vs close) = 0.925
+2026-12-17,SHORT,6,ANET,Arista Networks,-0.1201,219.67,STD5 (5-day price volatility) = 0.0606,QTLD5 (5-day lower price band vs close) = 0.863,QTLU10 (10-day upper price band vs close) = 0.9
+2026-12-17,SHORT,7,CIEN,Ciena,-0.1187,297.93,STD5 (5-day price volatility) = 0.0814,BETA5 (5-day price trend slope) = 0.0468,QTLU10 (10-day upper price band vs close) = 0.934
+2026-12-17,SHORT,8,LITE,Lumentum,-0.1171,699.42,QTLU10 (10-day upper price band vs close) = 0.85,STD5 (5-day price volatility) = 0.0765,QTLD5 (5-day lower price band vs close) = 0.822
+2026-12-17,SHORT,9,STX,Seagate Technology,-0.1171,630.78,QTLU10 (10-day upper price band vs close) = 0.869,STD5 (5-day price volatility) = 0.0816,QTLD5 (5-day lower price band vs close) = 0.809
+2026-12-17,SHORT,10,SNDK,Sandisk,-0.1116,96.55,ROC5 (price 5 days ago vs today) = 0.885,QTLD5 (5-day lower price band vs close) = 0.88,SUMN5 (losses as a share of all moves over 5 days) = 0.208
