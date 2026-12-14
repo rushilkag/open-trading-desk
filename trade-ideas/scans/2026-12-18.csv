@@ -1,0 +1,21 @@
+data_date,side,rank,symbol,name,score,close,driver1,driver2,driver3
+2026-12-18,LONG,1,CHTR,Charter Communications,0.1563,183.91,MIN60 (60-day low vs close) = 0.55,ROC60 (price 60 days ago vs today) = 0.639,BETA20 (20-day price trend slope) = 0.0147
+2026-12-18,LONG,2,CRM,Salesforce,0.0898,157.66,ROC60 (price 60 days ago vs today) = 1.51,MAX10 (10-day high vs close) = 1.18,STD60 (60-day price volatility) = 0.175
+2026-12-18,LONG,3,COIN,Coinbase,0.0885,93.67,ROC60 (price 60 days ago vs today) = 2.13,MAX10 (10-day high vs close) = 1.19,STD60 (60-day price volatility) = 0.377
+2026-12-18,LONG,4,APP,AppLovin,0.0828,491.71,MIN60 (60-day low vs close) = 0.458,ROC60 (price 60 days ago vs today) = 0.635,SUMP5 (gains as a share of all moves over 5 days) = 0.783
+2026-12-18,LONG,5,FICO,Fair Isaac,0.0707,633.16,MAX10 (10-day high vs close) = 1.06,STD60 (60-day price volatility) = 0.0904,IMAX60 (days since the 60-day high) = 0.0167
+2026-12-18,LONG,6,NOW,ServiceNow,0.0668,79.49,MAX10 (10-day high vs close) = 1.1,ROC60 (price 60 days ago vs today) = 1.73,STD60 (60-day price volatility) = 0.338
+2026-12-18,LONG,7,CMG,Chipotle Mexican Grill,0.0661,35.73,STD60 (60-day price volatility) = 0.0986,MAX10 (10-day high vs close) = 1.15,MAX5 (5-day high vs close) = 1.1
+2026-12-18,LONG,8,ACN,Accenture,0.0656,222.15,MAX10 (10-day high vs close) = 1.19,STD60 (60-day price volatility) = 0.107,MAX5 (5-day high vs close) = 1.08
+2026-12-18,LONG,9,J,Jacobs Solutions,0.0607,145.85,IMIN60 (days since the 60-day low) = 0.0167,MAX10 (10-day high vs close) = 1.07,HIGH0 (high vs close) = 1.02
+2026-12-18,LONG,10,SN,SharkNinja,0.0576,253.02,MAX10 (10-day high vs close) = 1.06,STD60 (60-day price volatility) = 0.101,IMIN60 (days since the 60-day low) = 0.0167
+2026-12-18,SHORT,1,LITE,Lumentum,-0.1797,691.19,STD5 (5-day price volatility) = 0.0837,BETA5 (5-day price trend slope) = 0.0501,QTLD5 (5-day lower price band vs close) = 0.844
+2026-12-18,SHORT,2,SMCI,Supermicro,-0.1742,26.06,STD5 (5-day price volatility) = 0.089,QTLU10 (10-day upper price band vs close) = 0.928,QTLD5 (5-day lower price band vs close) = 0.813
+2026-12-18,SHORT,3,STX,Seagate Technology,-0.1671,613.57,STD5 (5-day price volatility) = 0.0858,BETA5 (5-day price trend slope) = 0.0482,QTLD5 (5-day lower price band vs close) = 0.852
+2026-12-18,SHORT,4,MRVL,Marvell Technology,-0.1631,175.2,STD5 (5-day price volatility) = 0.0793,BETA5 (5-day price trend slope) = 0.0473,QTLD5 (5-day lower price band vs close) = 0.849
+2026-12-18,SHORT,5,NVDA,Nvidia,-0.1617,141.22,BETA5 (5-day price trend slope) = 0.0381,STD5 (5-day price volatility) = 0.0693,QTLU10 (10-day upper price band vs close) = 0.948
+2026-12-18,SHORT,6,FLEX,Flex Ltd.,-0.1361,88.81,STD5 (5-day price volatility) = 0.0852,QTLD5 (5-day lower price band vs close) = 0.834,IMXD5 (5-day high came before or after the low) = 0.8
+2026-12-18,SHORT,7,BE,Bloom Energy,-0.1282,212.87,STD5 (5-day price volatility) = 0.0828,BETA5 (5-day price trend slope) = 0.05,QTLD5 (5-day lower price band vs close) = 0.836
+2026-12-18,SHORT,8,MPWR,Monolithic Power Systems,-0.1218,1537.67,STD5 (5-day price volatility) = 0.0832,QTLD5 (5-day lower price band vs close) = 0.837,BETA5 (5-day price trend slope) = 0.0493
+2026-12-18,SHORT,9,DDOG,Datadog,-0.1164,203.12,STD5 (5-day price volatility) = 0.0558,MAX10 (10-day high vs close) = 1.03,QTLU10 (10-day upper price band vs close) = 0.942
+2026-12-18,SHORT,10,AMD,Advanced Micro Devices,-0.114,512.84,STD5 (5-day price volatility) = 0.0958,QTLD5 (5-day lower price band vs close) = 0.808,STD30 (30-day price volatility) = 0.0962
