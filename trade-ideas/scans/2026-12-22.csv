@@ -1,0 +1,21 @@
+data_date,side,rank,symbol,name,score,close,driver1,driver2,driver3
+2026-12-22,LONG,1,JBL,Jabil,0.1276,298.64,MAX10 (10-day high vs close) = 1.06,MA20 (20-day average price vs close) = 0.857,STD20 (20-day price volatility) = 0.101
+2026-12-22,LONG,2,TWLO,Twilio,0.1105,175.12,MAX10 (10-day high vs close) = 1.08,ROC60 (price 60 days ago vs today) = 1.64,KLEN (today's high-low range) = 0.0367
+2026-12-22,LONG,3,TER,Teradyne,0.1039,223.93,MAX10 (10-day high vs close) = 1.15,ROC60 (price 60 days ago vs today) = 1.79,STD60 (60-day price volatility) = 0.319
+2026-12-22,LONG,4,FFIV,"F5, Inc.",0.0812,445.14,MAX10 (10-day high vs close) = 1.07,STD20 (20-day price volatility) = 0.107,MA20 (20-day average price vs close) = 0.873
+2026-12-22,LONG,5,SNDK,Sandisk,0.066,86.38,MAX10 (10-day high vs close) = 1.14,ROC60 (price 60 days ago vs today) = 2.48,STD60 (60-day price volatility) = 0.541
+2026-12-22,LONG,6,CHTR,Charter Communications,0.0656,175.63,MIN60 (60-day low vs close) = 0.576,KLEN (today's high-low range) = 0.0392,MA20 (20-day average price vs close) = 0.936
+2026-12-22,LONG,7,FCX,Freeport-McMoRan,0.0576,50.81,MAX10 (10-day high vs close) = 1.07,ROC60 (price 60 days ago vs today) = 1.41,IMAX60 (days since the 60-day high) = 0.0333
+2026-12-22,LONG,8,NOW,ServiceNow,0.0555,78.88,MAX10 (10-day high vs close) = 1.09,ROC60 (price 60 days ago vs today) = 1.67,QTLD20 (20-day lower price band vs close) = 0.995
+2026-12-22,LONG,9,DDOG,Datadog,0.0457,196.58,MAX10 (10-day high vs close) = 1.06,MA20 (20-day average price vs close) = 0.929,RSQR10 (how steady the 10-day trend is) = 0.635
+2026-12-22,LONG,10,LRCX,Lam Research,0.0451,180.08,MAX10 (10-day high vs close) = 1.11,ROC60 (price 60 days ago vs today) = 1.74,STD60 (60-day price volatility) = 0.285
+2026-12-22,SHORT,1,P,Everpure,-0.1036,136.57,STD5 (5-day price volatility) = 0.0503,MAX10 (10-day high vs close) = 1.01,WVMA10 (10-day volume-weighted price volatility) = 1.02
+2026-12-22,SHORT,2,PLTR,Palantir Technologies,-0.0826,205.75,STD5 (5-day price volatility) = 0.0494,MAX10 (10-day high vs close) = 1.03,WVMA10 (10-day volume-weighted price volatility) = 1.06
+2026-12-22,SHORT,3,SMCI,Supermicro,-0.0823,25.97,STD5 (5-day price volatility) = 0.0525,MAX10 (10-day high vs close) = 1.03,WVMA10 (10-day volume-weighted price volatility) = 0.856
+2026-12-22,SHORT,4,HOOD,Robinhood Markets,-0.0782,75.31,STD5 (5-day price volatility) = 0.058,MAX10 (10-day high vs close) = 1.01,ROC5 (price 5 days ago vs today) = 0.849
+2026-12-22,SHORT,5,VST,Vistra Corp.,-0.078,148.2,STD5 (5-day price volatility) = 0.0544,MAX10 (10-day high vs close) = 1.01,WVMA10 (10-day volume-weighted price volatility) = 0.865
+2026-12-22,SHORT,6,NTAP,NetApp,-0.0697,200.31,STD5 (5-day price volatility) = 0.0467,MAX10 (10-day high vs close) = 1,ROC5 (price 5 days ago vs today) = 0.847
+2026-12-22,SHORT,7,FTNT,Fortinet,-0.0664,196.79,STD5 (5-day price volatility) = 0.0503,ROC5 (price 5 days ago vs today) = 0.872,MAX10 (10-day high vs close) = 1
+2026-12-22,SHORT,8,ANET,Arista Networks,-0.0585,226.36,STD5 (5-day price volatility) = 0.0461,MAX10 (10-day high vs close) = 1.02,ROC5 (price 5 days ago vs today) = 0.841
+2026-12-22,SHORT,9,RDDT,Reddit,-0.0529,114.22,STD5 (5-day price volatility) = 0.0649,MAX10 (10-day high vs close) = 1.02,BETA5 (5-day price trend slope) = 0.04
+2026-12-22,SHORT,10,MRVL,Marvell Technology,-0.0528,161.49,ROC5 (price 5 days ago vs today) = 0.924,ROC60 (price 60 days ago vs today) = 1.56,RESI5 (distance from the 5-day trend line) = -0.0531
