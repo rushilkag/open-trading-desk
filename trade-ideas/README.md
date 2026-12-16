@@ -16,3 +16,14 @@ set up to search for new factors.
 | 4. Benchmark again with kept factors | Waiting on step 3. The comparison tool is tested and runs as part of the same command |
 | 5. Daily scanner | Done, on the benchmark model |
 
+## Setup
+
+```bash
+bash setup/install.sh
+```
+
+Installs qlib and RD-Agent from source into two Python 3.10 environments, downloads qlib's US data
+to `~/.qlib/qlib_data/us_data`, and points RD-Agent at it (RD-Agent ships set up for Chinese
+stocks and a GPU image; `setup/patch_rdagent_us.sh` switches it to the S&P 500 and a CPU image).
+Needs git, Python 3.10 and Docker. On Windows use WSL2.
+
