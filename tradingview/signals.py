@@ -138,3 +138,70 @@ def waves(df: pd.DataFrame, tf: str = "1h", with_trades: bool = True) -> dict:
             "atr": cur["atr"] if cur else None, "band_now": cur["value"] if cur else None}
 
 
+# ---- 2. Liquidity map (5m) ----------------------------------------------------------------------
+def liquidity(df: pd.DataFrame, tf: str = "5m") -> dict:
+    """Every confirmed swing high and low is a pool of resting orders until price trades through it
+    (a sweep). A close back on the inside within REVERSAL_CANDLES candles of the sweep is a reversal signal."""
+    swings = confirmed_swings(df, SWING_LEN, SWING_WINDOW, tf)
+    t, h, l, c = (df[k].values for k in ("time", "high", "low", "close"))
+    n = len(df)
+    vols = sorted(s["volume"] for s in swings)
+    pools = []
+    for s in swings:
+        p = {**s, "vol_pct": round(100 * (np.searchsorted(vols, s["volume"], side="right")) / len(vols)),
+             "swept_i": None, "swept_time": None}
+        hi = s["type"] == "high"
+        for j in range(s["confirm_i"] + 1, n):
+            if (hi and h[j] > s["level"]) or (not hi and l[j] < s["level"]):
+                p["swept_i"], p["swept_time"] = j, int(t[j])
+                break
+        pools.append(p)
+    signals = []
+    for p in pools:
+        j = p["swept_i"]
+        if j is None:
+            continue
+        hi = p["type"] == "high"
+        for k in range(j, min(j + REVERSAL_CANDLES, n - 1) + 1):
+            if (hi and c[k] < p["level"]) or (not hi and c[k] > p["level"]):
+                s = -1 if hi else 1
+                entry = float(c[k])
+                stop = float(h[j:k + 1].max() if hi else l[j:k + 1].min())
+                # targets: the nearest pools on the other side that were live and known when the signal fired
+                opp = [q["level"] for q in pools if q["type"] != p["type"] and q["confirm_i"] <= k
+                       and (q["swept_i"] is None or q["swept_i"] > k)
+                       and ((s == -1 and q["level"] < entry) or (s == 1 and q["level"] > entry))]
+                targets = sorted(opp, key=lambda x: abs(x - entry))[:N_TARGETS]
+                hits, status = [None] * len(targets), "open"
+                for m in range(k + 1, n):
+                    if (s == -1 and h[m] > stop) or (s == 1 and l[m] < stop):
+                        status = "stopped"
+                        break
+                    for q, tp in enumerate(targets):
+                        if hits[q] is None and ((s == 1 and h[m] >= tp) or (s == -1 and l[m] <= tp)):
+                            hits[q] = int(t[m])
+                    if targets and all(x is not None for x in hits):
+                        break
+                n_hit = sum(x is not None for x in hits)
+                if n_hit:
+                    status = (f"TP{n_hit} hit, then stopped" if status == "stopped"
+                              else ("all targets hit" if n_hit == len(targets) else f"open, TP{n_hit} hit"))
+                signals.append({"source": "liquidity", "tf": tf, "time": int(t[k]), "known_at": int(t[k]) + TF_MS[tf],
+                                "side": "long" if s == 1 else "short", "entry": round(entry, 2), "stop": round(stop, 2),
+                                "targets": [round(x, 2) for x in targets], "target_hits": hits, "status": status,
+                                "pool_level": p["level"], "pool_type": p["type"], "sweep_time": int(t[j])})
+                break
+    signals.sort(key=lambda x: x["time"])
+    seen, unique = set(), []                              # one candle can sweep several pools: log it once per side
+    for sg in signals:
+        if (sg["time"], sg["side"]) not in seen:
+            seen.add((sg["time"], sg["side"]))
+            unique.append(sg)
+    signals = unique
+    live = [p for p in pools if p["swept_i"] is None]
+    last = signals[-1] if signals else None
+    return {"pools": pools, "signals": signals, "n_pools": len(pools), "n_live": len(live),
+            "n_swept": len(pools) - len(live), "side": last["side"] if last else "none",
+            "since": last["time"] if last else None, "first_time": int(t[SWING_WINDOW - 1]) if n >= SWING_WINDOW else None}
+
+
