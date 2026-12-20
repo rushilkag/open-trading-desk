@@ -80,3 +80,61 @@ def confirmed_swings(df: pd.DataFrame, swing_length: int, window: int, key: str)
     return out
 
 
+# ---- 1. Waves (1h) -----------------------------------------------------------------------------
+def waves(df: pd.DataFrame, tf: str = "1h", with_trades: bool = True) -> dict:
+    """Trailing band at BAND_MULT x ATR. Long while closes stay above it, short while below.
+    A close through the band flips the side and opens a trade at that close with 3 targets."""
+    a = atr(df)
+    t, o, h, l, c = (df[k].values for k in ("time", "open", "high", "low", "close"))
+    band_pts, flips, side, band = [], [], 0, np.nan
+    for i in range(len(df)):
+        if np.isnan(a[i]):
+            continue
+        if side == 0:                                   # first candle with an ATR: start on the side of the candle
+            side = 1 if c[i] >= o[i] else -1
+            band = c[i] - side * BAND_MULT * a[i]
+        elif side == 1:
+            if c[i] < band:
+                side, band = -1, c[i] + BAND_MULT * a[i]
+                flips.append(i)
+            else:
+                band = max(band, c[i] - BAND_MULT * a[i])
+        else:
+            if c[i] > band:
+                side, band = 1, c[i] - BAND_MULT * a[i]
+                flips.append(i)
+            else:
+                band = min(band, c[i] + BAND_MULT * a[i])
+        band_pts.append({"time": int(t[i]), "value": round(float(band), 2), "side": side, "atr": round(float(a[i]), 2)})
+    side_at = {p["time"]: p["side"] for p in band_pts}
+    trades = []
+    for n_, i in enumerate(flips if with_trades else []):
+        s = side_at[int(t[i])]
+        end = flips[n_ + 1] if n_ + 1 < len(flips) else None
+        entry, a_i = float(c[i]), float(a[i])
+        targets = [round(entry + s * TARGET_STEP * k * a_i, 2) for k in range(1, N_TARGETS + 1)]
+        hits = [None] * N_TARGETS
+        last = end if end is not None else len(df)
+        for j in range(i + 1, last):                    # candles after the entry, before the candle that flips back
+            for k, tp in enumerate(targets):
+                if hits[k] is None and ((s == 1 and h[j] >= tp) or (s == -1 and l[j] <= tp)):
+                    hits[k] = int(t[j])
+        n_hit = sum(x is not None for x in hits)
+        if end is None:
+            status = "open" + (f", TP{n_hit} hit" if n_hit else "")
+            result = None
+        else:
+            result = round((float(c[end]) / entry - 1) * s * 100, 2)
+            status = f"closed {result:+.2f}%" + (f", TP{n_hit} hit" if n_hit else "")
+        trades.append({"source": "waves", "tf": tf, "time": int(t[i]), "known_at": int(t[i]) + TF_MS[tf],
+                       "side": "long" if s == 1 else "short", "entry": round(entry, 2),
+                       "stop": round(entry - s * BAND_MULT * a_i, 2), "targets": targets, "target_hits": hits,
+                       "atr": round(a_i, 2), "status": status, "result_pct": result,
+                       "exit_time": int(t[end]) if end is not None else None})
+    cur = band_pts[-1] if band_pts else None
+    return {"band": band_pts, "trades": trades,
+            "side": ("long" if cur["side"] == 1 else "short") if cur else "none",
+            "since": int(t[flips[-1]]) if flips else (band_pts[0]["time"] if band_pts else None),
+            "atr": cur["atr"] if cur else None, "band_now": cur["value"] if cur else None}
+
+
