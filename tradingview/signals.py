@@ -205,3 +205,59 @@ def liquidity(df: pd.DataFrame, tf: str = "5m") -> dict:
             "since": last["time"] if last else None, "first_time": int(t[SWING_WINDOW - 1]) if n >= SWING_WINDOW else None}
 
 
+# ---- 3. Hologram (1d) ---------------------------------------------------------------------------
+def volume_profile(df: pd.DataFrame, bins: int = HOLO_BINS) -> list[dict]:
+    """Volume per price level: each day's volume is spread evenly over that day's low-to-high range."""
+    lo, hi = float(df["low"].min()), float(df["high"].max())
+    edges = np.linspace(lo, hi, bins + 1)
+    vol = np.zeros(bins)
+    for l_, h_, v in zip(df["low"].values, df["high"].values, df["volume"].values):
+        span = max(h_ - l_, 1e-9)
+        overlap = np.clip(np.minimum(edges[1:], h_) - np.maximum(edges[:-1], l_), 0, None)
+        vol += v * overlap / span
+    total = vol.sum() or 1.0
+    return [{"low": round(float(edges[i]), 2), "high": round(float(edges[i + 1]), 2),
+             "share": round(float(vol[i] / total), 4)} for i in range(bins)]
+
+
+def trend_from_swings(swings: list[dict]) -> str:
+    """Higher high and higher low = up. Lower high and lower low = down. Anything else = range."""
+    hs = [s["level"] for s in swings if s["type"] == "high"][-2:]
+    ls = [s["level"] for s in swings if s["type"] == "low"][-2:]
+    if len(hs) < 2 or len(ls) < 2:
+        return "range"
+    if hs[1] > hs[0] and ls[1] > ls[0]:
+        return "up"
+    if hs[1] < hs[0] and ls[1] < ls[0]:
+        return "down"
+    return "range"
+
+
+def hologram(df: pd.DataFrame, tf: str = "1d") -> dict:
+    """8 volume profiles over the last 10, 20, ... 80 days, and the trend from the last 2 swing highs and lows."""
+    step = HOLO_DAYS // HOLO_PROFILES
+    profiles = []
+    for k in range(1, HOLO_PROFILES + 1):
+        sub = df.iloc[-k * step:]
+        if len(sub) < k * step:
+            break
+        profiles.append({"days": k * step, "from": int(sub["time"].iloc[0]), "to": int(sub["time"].iloc[-1]),
+                         "bins": volume_profile(sub)})
+    swings = confirmed_swings(df, SWING_LEN, HOLO_SWING_WINDOW, tf)
+    history, label = [], "range"                       # every change of the trend label, with the candle that caused it
+    for n_ in range(1, len(swings) + 1):
+        new = trend_from_swings(swings[:n_])
+        if new != label:
+            label = new
+            history.append({"trend": label, "time": swings[n_ - 1]["confirm_time"],
+                            "known_at": swings[n_ - 1]["confirm_time"] + TF_MS[tf]})
+    hs = [s for s in swings if s["type"] == "high"][-2:]
+    ls = [s for s in swings if s["type"] == "low"][-2:]
+    poc = max(profiles[-1]["bins"], key=lambda b: b["share"]) if profiles else None
+    return {"profiles": profiles, "swings": swings, "trend": label, "trend_history": history,
+            "last_highs": [s["level"] for s in hs], "last_lows": [s["level"] for s in ls],
+            "side": {"up": "long", "down": "short"}.get(label, "none"),
+            "since": history[-1]["time"] if history else None,
+            "busiest_level": round((poc["low"] + poc["high"]) / 2, 2) if poc else None}
+
+
