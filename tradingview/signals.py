@@ -261,3 +261,54 @@ def hologram(df: pd.DataFrame, tf: str = "1d") -> dict:
             "busiest_level": round((poc["low"] + poc["high"]) / 2, 2) if poc else None}
 
 
+# ---- agreement -----------------------------------------------------------------------------------
+def agreement(w: dict, lq: dict, ho: dict) -> dict:
+    """Replays the three sides through time. An alert is logged at the moment the last of the three
+    comes to agree, with the candle of each indicator that put it on that side."""
+    ev = []
+    for tr in w["trades"]:
+        ev.append((tr["known_at"], "waves", tr["side"], tr["time"]))
+    for s in lq["signals"]:
+        ev.append((s["known_at"], "liquidity", s["side"], s["time"]))
+    for x in ho["trend_history"]:
+        ev.append((x["known_at"], "hologram", {"up": "long", "down": "short"}.get(x["trend"], "none"), x["time"]))
+    ev.sort(key=lambda e: e[0])
+    state = {"waves": ("none", None), "liquidity": ("none", None), "hologram": ("none", None)}
+    alerts, agreed = [], "none"
+    for known_at, name, side, candle in ev:
+        state[name] = (side, candle)
+        sides = {v[0] for v in state.values()}
+        now = sides.pop() if len(sides) == 1 else "none"
+        if now != "none" and now != agreed:
+            alerts.append({"source": "ALL 3 AGREE", "time": known_at, "side": now, "last_to_agree": name,
+                           "candles": {k: v[1] for k, v in state.items()}})
+        agreed = now
+    return {"alerts": alerts, "now": agreed, "sides": {k: v[0] for k, v in state.items()},
+            "candles": {k: v[1] for k, v in state.items()}}
+
+
+# ---- the one entry point ---------------------------------------------------------------------------
+def split_forming(df: pd.DataFrame, tf: str, now_ms: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A candle is closed once its whole period has passed. Everything else is 'forming'."""
+    closed = df["time"].values + TF_MS[tf] <= now_ms
+    return df[closed].reset_index(drop=True), df[~closed].reset_index(drop=True)
+
+
+def build_state(candles: dict[str, pd.DataFrame], now_ms: int) -> dict:
+    """candles: one DataFrame per timeframe, forming candle included as the last row.
+    Returns {"signals": ..., "charts": ...}. Signals see closed candles only; charts also get the forming one."""
+    closed, forming = {}, {}
+    for tf, df in candles.items():
+        closed[tf], forming[tf] = split_forming(df, tf, now_ms)
+    w, lq, ho = waves(closed["1h"], "1h"), liquidity(closed["5m"], "5m"), hologram(closed["1d"], "1d")
+    ag = agreement(w, lq, ho)
+    mtf = {}
+    for tf in ("5m", "15m", "1h", "4h", "1d"):
+        m = waves(closed[tf], tf, with_trades=False)
+        mtf[tf] = {"side": m["side"], "since": m["since"]}
+    log = sorted(w["trades"] + lq["signals"], key=lambda r: r["known_at"])
+    signals = {"waves": w, "liquidity": lq, "hologram": ho, "agreement": ag, "mtf": mtf, "log": log,
+               "last_closed": {tf: int(df["time"].iloc[-1]) for tf, df in closed.items()}}
+    charts = {tf: {"closed": closed[tf].round(2).to_dict("records"),
+                   "forming": forming[tf].round(2).to_dict("records")} for tf in ("5m", "1h", "1d")}
+    return {"signals": signals, "charts": charts}
