@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>3 indicators</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="sym"><span id="symbol">BTC/USDT</span> <span id="price">-</span> <span id="chg"></span></div>
+  <div class="meta"><span id="exchange"></span> · signals only, no orders · times in UTC</div>
+  <div class="spacer"></div>
+  <div id="agree" class="agree none">loading</div>
+  <button id="alertBtn" title="Browser notification and a beep when all 3 agree">Turn on alerts</button>
+</header>
+<div id="banner" hidden></div>
+<main>
+  <section class="panel" id="p-holo">
+    <div class="head"><b>Hologram</b> · 1D <span class="ohlc" id="ohlc-1d"></span>
+      <div class="sub">8 volume profiles over 80 days · trend from the last 2 swing highs and lows · <code>signals.hologram()</code></div></div>
+    <div class="chart" id="c-1d"></div>
+    <div class="card" id="holo-card"></div>
+  </section>
+  <section class="panel" id="p-liq">
+    <div class="head"><b>Liquidity map</b> · 5m <span class="ohlc" id="ohlc-5m"></span>
+      <div class="sub">swing pools (smart-money-concepts, swing 5) · sweeps · reversals · <code>signals.liquidity()</code></div></div>
+    <div class="chart" id="c-5m"></div>
+    <div class="card mono" id="liq-card"></div>
+  </section>
+  <section class="panel" id="p-waves">
+    <div class="head"><b>Waves</b> · 1h <span class="ohlc" id="ohlc-1h"></span>
+      <div class="sub">trailing band 2.3 x ATR 14 · flip opens a trade · 3 targets 2 ATR apart · <code>signals.waves()</code></div></div>
+    <div class="chart" id="c-1h"></div>
+    <div class="card" id="waves-card"></div>
+  </section>
+  <section class="panel" id="p-log">
+    <div class="head"><b>Signal log</b> <span class="sub inline">closed candles only · <code>signals.build_state()</code></span></div>
+    <div id="sides"></div>
+    <div class="logwrap"><table id="log"><thead><tr><th>Time</th><th>From</th><th>Side</th><th>Entry</th><th>Stop</th><th>Targets</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+  </section>
+</main>
+<script src="/static/lightweight-charts.standalone.production.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
