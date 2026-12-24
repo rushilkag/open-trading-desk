@@ -45,3 +45,13 @@ Test 1 feeds the same history with three different forming candles (+5% spike, -
 checks that every signal is identical. Test 2 cuts the history off at 12 earlier moments and checks
 that every signal that existed then is unchanged now. Both pass.
 
+## Things to know
+
+- **Exchange.** Binance is tried first. Where Binance is blocked (it answers HTTP 451 in some
+  countries), OKX is used, then Gate. The header shows which one is live. Change with
+  `EXCHANGES=binance,okx ./run.sh`; another pair with `SYMBOL=ETH/USDT`.
+- **Updates** come every 10 seconds by polling, not by a streaming connection.
+- **Liquidity side** is the side of the latest reversal signal and stays until the next one.
+- **History**: 1,500 x 5m, 1,000 x 1h and 500 x 1d candles. Liquidity signals start 300 candles in,
+  because each swing check looks at the 300 candles before it.
+- `ref/` holds the screenshot of each of the 3 fix rounds.
