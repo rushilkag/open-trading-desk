@@ -30,3 +30,18 @@ the constants at the top of `signals.py`.
 charts. Click "Turn on alerts" for a beep and a browser notification as well. The Hologram has no
 side while its trend is "range", so there is no agreement then.
 
+## Closed candles only
+
+The forming candle is drawn, but `signals.build_state()` removes it before anything is calculated.
+A swing needs 5 later candles, so each swing is recorded at the moment it is confirmed and never
+changed afterwards.
+
+```bash
+.venv/bin/python tests/test_no_repaint.py          # saved snapshot
+.venv/bin/python tests/test_no_repaint.py --live   # candles downloaded now
+```
+
+Test 1 feeds the same history with three different forming candles (+5% spike, -5% crash, flat) and
+checks that every signal is identical. Test 2 cuts the history off at 12 earlier moments and checks
+that every signal that existed then is unchanged now. Both pass.
+
