@@ -29,3 +29,17 @@ Each folder has its own README with setup steps and the details behind every num
 
 <p align="center"><img src="bloomberg-terminal/ref/round3.png" alt="Terminal dashboard" width="900"></p>
 
+## The honest results
+
+This repo reports what the tests showed, including when the answer was "this doesn't work".
+
+| Test | Result |
+|---|---|
+| DCA bot, BTC/ETH/SOL, 2 years, 0.1% fees | **-52.5%**, against -56.5% for buy and hold. 96% of trades won, then three positions opened near the top were never closed (no stop loss in the spec) |
+| LightGBM Alpha158 on the S&P 500, 2017-2020, after costs | **4.8% a year behind the index**. IC 0.0066 |
+| Indicator signals changing in hindsight | **None.** Same history with 3 different forming candles gives identical signals, and past signals are unchanged at 12 earlier cut-off points |
+| Look-ahead and recursive bias checks on the DCA strategy | Clean |
+
+Nothing here has shown a trading edge. What it gives you is a free place to watch markets and to
+test an idea on paper before believing it.
+
