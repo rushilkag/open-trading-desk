@@ -43,3 +43,20 @@ This repo reports what the tests showed, including when the answer was "this doe
 Nothing here has shown a trading edge. What it gives you is a free place to watch markets and to
 test an idea on paper before believing it.
 
+## Quick start
+
+```bash
+git clone https://github.com/rushilkag/open-trading-desk.git
+cd open-trading-desk
+```
+
+| Tool | Start it |
+|---|---|
+| Indicators | `cd tradingview && ./run.sh`, then open http://127.0.0.1:8050 |
+| Terminal | `cd bloomberg-terminal`, make a Python 3.12 venv, `pip install -r requirements.txt`, `./run.sh`, then open http://localhost:8000 |
+| Bots | `docker compose up -d` in `3commas-bots/freqtrade` and in `3commas-bots/hummingbot` (see its README for the one password to set) |
+| Scanner | `cd trade-ideas && bash setup/install.sh`, then `./daily_scan.sh` |
+
+Needs Python, Docker for the bots and the factor search, and git. On Windows, use WSL2.
+Built and tested on Linux.
+
