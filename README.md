@@ -73,3 +73,16 @@ Built and tested on Linux.
 This is software for learning and research. Markets can and do take all of your money. Nothing in
 this repository is a recommendation to buy or sell anything.
 
+## Credits and licenses
+
+The code written for this repository is under the [MIT license](LICENSE). It stands on other
+people's work, which keeps its own license:
+
+- `bloomberg-terminal/vendor/Kronos` is a copy of the Kronos model code (MIT, see the LICENSE in that folder).
+- `tradingview/static/lightweight-charts.standalone.production.js` is TradingView Lightweight Charts (Apache 2.0, see the LICENSE beside it).
+- `bloomberg-terminal/data/countries.geojson` is Natural Earth (public domain).
+- Market data comes from Yahoo Finance and public exchange APIs at run time and is not redistributed here,
+  apart from a small candle snapshot used by one test.
+
+Bloomberg, TradingView, 3Commas and Trade Ideas are trademarks of their owners. This project is not
+affiliated with or endorsed by any of them, and it copies none of their code.
