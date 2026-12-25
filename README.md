@@ -60,3 +60,11 @@ cd open-trading-desk
 Needs Python, Docker for the bots and the factor search, and git. On Windows, use WSL2.
 Built and tested on Linux.
 
+## Safety rules this repo keeps
+
+- `dry_run` is `true` and the market maker uses a paper-trade connector.
+- No file asks for, stores or reads an exchange API key.
+- The scanner and the indicators only print signals. They cannot place an order.
+- The only optional keys are ones you add yourself in a local `.env`: a FRED key for one rates
+  series, a Telegram bot token for the evening summary, and a model key for the factor search.
+
