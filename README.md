@@ -68,3 +68,8 @@ Built and tested on Linux.
 - The only optional keys are ones you add yourself in a local `.env`: a FRED key for one rates
   series, a Telegram bot token for the evening summary, and a model key for the factor search.
 
+## Not financial advice
+
+This is software for learning and research. Markets can and do take all of your money. Nothing in
+this repository is a recommendation to buy or sell anything.
+
