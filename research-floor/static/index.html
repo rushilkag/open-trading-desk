@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Floor</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">RESEARCH FLOOR</div>
+  <div class="legend">
+    <span><i style="background:#4f8dff"></i>Trend</span><span><i style="background:#3fbf7f"></i>Value</span>
+    <span><i style="background:#f0983a"></i>Risk</span><span><i style="background:#e8e4d8"></i>Lead</span>
+  </div>
+  <div class="market" id="market">loading market data…</div>
+</header>
+<main>
+  <section class="floor">
+    <canvas id="floor"></canvas>
+    <div id="tip" class="tip" hidden></div>
+    <div id="loading" class="loading">The analysts are arriving… loading two years of prices for 36 stocks</div>
+  </section>
+  <aside>
+    <div class="panel">
+      <div class="tabs" id="tabs"></div>
+      <div class="cards" id="cards"></div>
+    </div>
+    <div class="panel feedpanel">
+      <h2>Floor chatter</h2>
+      <div class="feed" id="feed"></div>
+    </div>
+  </aside>
+</main>
+<footer>Research only, not financial advice. Every line an analyst says is computed from Yahoo Finance data by a function in <code>research.py</code>. Nothing here places an order.</footer>
+<script src="/static/floor.js"></script>
+</body>
+</html>
