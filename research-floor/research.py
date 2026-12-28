@@ -1,5 +1,5 @@
-"""The research itself. Every number an analyst says comes from a function in this file,
-computed from Yahoo Finance prices and company figures. Research only: nothing here trades.
+"""The research itself. Every number a researcher says comes from a function in this file,
+computed from Yahoo Finance prices and company figures. Nothing in this file trades.
 
 Three analysts look at each stock, then the room lead weighs them into one thesis:
   trend_note()       momentum and moving averages
@@ -13,13 +13,11 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+# Each room runs one book. "style" tilts its position sizes (see fund.room_weights).
 ROOMS = {
-    "tech":     {"name": "Tech",          "color": "#3b6cff", "tickers": ["AAPL", "MSFT", "NVDA", "GOOGL", "META", "AMD"]},
-    "energy":   {"name": "Oil & Gas",     "color": "#d9822b", "tickers": ["XOM", "CVX", "COP", "SLB", "EOG", "OXY"]},
-    "banks":    {"name": "Banks",         "color": "#2fa36b", "tickers": ["JPM", "BAC", "GS", "MS", "WFC", "C"]},
-    "health":   {"name": "Healthcare",    "color": "#d14f7a", "tickers": ["LLY", "UNH", "JNJ", "PFE", "MRK", "ABBV"]},
-    "consumer": {"name": "Consumer",      "color": "#9b59d0", "tickers": ["AMZN", "WMT", "COST", "MCD", "NKE", "TSLA"]},
-    "industry": {"name": "Industrials",   "color": "#c2a52e", "tickers": ["CAT", "BA", "GE", "HON", "UNP", "DE"]},
+    "tech":   {"name": "Tech",      "color": "#3b6cff", "style": "momentum", "tickers": ["AAPL", "MSFT", "NVDA", "GOOGL", "META", "AMD"]},
+    "energy": {"name": "Oil & Gas", "color": "#d9822b", "style": "trend",    "tickers": ["XOM", "CVX", "COP", "SLB", "EOG", "OXY"]},
+    "banks":  {"name": "Banks",     "color": "#2fa36b", "style": "value",    "tickers": ["JPM", "BAC", "GS", "MS", "WFC", "C"]},
 }
 BENCH = "SPY"
 INFO_KEYS = ["shortName", "trailingPE", "forwardPE", "revenueGrowth", "earningsGrowth", "profitMargins", "marketCap"]

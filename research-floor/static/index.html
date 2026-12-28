@@ -3,28 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Research Floor</title>
+<title>Fund Floor</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header>
-  <div class="brand">RESEARCH FLOOR</div>
+  <div class="brand">FUND FLOOR</div>
   <div class="legend">
-    <span><i style="background:#4f8dff"></i>Trend</span><span><i style="background:#3fbf7f"></i>Value</span>
-    <span><i style="background:#f0983a"></i>Risk</span><span><i style="background:#e8e4d8"></i>Lead</span>
+    <span><i style="background:#4f8dff"></i>Tape</span><span><i style="background:#3fbf7f"></i>Book</span>
+    <span><i style="background:#f0983a"></i>Long</span><span><i style="background:#e05252"></i>Short</span>
+    <span><i style="background:#e8e4d8"></i>MD</span><span><i style="background:#ffd866"></i>You</span>
   </div>
+  <div class="hud" id="hud">AUM $1,000,000.00</div>
   <div class="market" id="market">loading market data…</div>
 </header>
+<div class="help"><b>WASD</b> or arrows walk · <b>E</b> open the nearest screen · <b>F</b> or click a person to hit them · <b>Esc</b> close</div>
 <main>
   <section class="floor">
     <canvas id="floor"></canvas>
     <div id="tip" class="tip" hidden></div>
-    <div id="loading" class="loading">The analysts are arriving… loading two years of prices for 36 stocks</div>
+    <div id="loading" class="loading">Staff are arriving… loading two years of prices for 18 stocks</div>
+    <div id="screen" class="screen" hidden>
+      <div class="bar"><span id="scTitle"></span><button id="scClose" type="button">Esc</button></div>
+      <div class="scmeta" id="scMeta"></div>
+      <canvas id="scChart" width="500" height="110"></canvas>
+      <ul id="scLines"></ul>
+      <table id="scRows"></table>
+    </div>
   </section>
   <aside>
     <div class="panel">
-      <div class="tabs" id="tabs"></div>
-      <div class="cards" id="cards"></div>
+      <h2>Paper book</h2>
+      <div class="book" id="book"></div>
     </div>
     <div class="panel feedpanel">
       <h2>Floor chatter</h2>
@@ -32,7 +43,7 @@
     </div>
   </aside>
 </main>
-<footer>Research only, not financial advice. Every line an analyst says is computed from Yahoo Finance data by a function in <code>research.py</code>. Nothing here places an order.</footer>
+<footer>Paper trading only. No exchange keys, no live orders, not financial advice. Prices, scores and fills are computed by rules from Yahoo Finance data; Claude writes the talk when a server key is set.</footer>
 <script src="/static/floor.js"></script>
 </body>
 </html>
