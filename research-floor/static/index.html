@@ -15,10 +15,14 @@
     <span><i style="background:#f0983a"></i>Long</span><span><i style="background:#e05252"></i>Short</span>
     <span><i style="background:#e8e4d8"></i>MD</span><span><i style="background:#ffd866"></i>You</span>
   </div>
-  <div class="hud" id="hud">AUM $1,000,000.00</div>
-  <div class="market" id="market">loading market data…</div>
+  <div class="hud" id="hud">
+    <span class="k">AUM</span> <b id="aum">$1,000,000.00</b>
+    <span class="k">P&amp;L</span> <span id="pnl" class="up">+$0.00</span>
+    <canvas id="eq" width="240" height="44" title="Fund value since the book was opened"></canvas>
+    <span class="tag" id="mode">rules desk</span>
+  </div>
 </header>
-<div class="help"><b>WASD</b> or arrows walk · <b>E</b> open the nearest screen · <b>F</b> or click a person to hit them · <b>Esc</b> close</div>
+<div class="tape" aria-hidden="true"><div class="tapein" id="tape"><span class="tk">loading market data…</span></div></div>
 <main>
   <section class="floor">
     <canvas id="floor"></canvas>
@@ -34,7 +38,7 @@
   </section>
   <aside>
     <div class="panel">
-      <h2>Paper book</h2>
+      <div class="tabs"><button id="tabBook" class="on" type="button">Paper book</button><button id="tabDesks" type="button">Desks</button><span id="asof"></span></div>
       <div class="book" id="book"></div>
     </div>
     <div class="panel feedpanel">
@@ -43,7 +47,10 @@
     </div>
   </aside>
 </main>
-<footer>Paper trading only. No exchange keys, no live orders, not financial advice. Prices, scores and fills are computed by rules from Yahoo Finance data; Claude writes the talk when a server key is set.</footer>
+<footer>
+  <span class="keys"><b>WASD</b> walk · <b>E</b> open a screen · <b>F</b> or click: hit · <b>H</b> hide panels · <b>M</b> <span id="snd">sound on</span></span>
+  <span>Paper trading only. No exchange keys, no live orders, not financial advice.</span>
+</footer>
 <script src="/static/floor.js"></script>
 </body>
 </html>
