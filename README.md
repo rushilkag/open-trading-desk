@@ -12,7 +12,10 @@
   <img src="https://img.shields.io/badge/python-3.10%20%7C%203.12-informational" alt="python">
 </p>
 
-<p align="center"><img src="tradingview/ref/round3.png" alt="Three indicators and a signal log on live BTC/USDT" width="900"></p>
+<p align="center">
+  <a href="research-floor"><img src="research-floor/ref/floor.gif" alt="Fund Floor: a pixel-art office running a paper fund. Trades print, a losing desk gets three strikes and is replaced" width="900"></a><br>
+  <sub><a href="research-floor"><b>Fund Floor</b></a>: a $1,000,000 paper fund you can walk around. Real prices, paper trades, three strikes and the desk gets a new hire.</sub>
+</p>
 
 ---
 
@@ -24,9 +27,11 @@
 | [`tradingview/`](tradingview) | premium chart indicators | [lightweight-charts](https://github.com/tradingview/lightweight-charts), [smart-money-concepts](https://github.com/joshyattridge/smart-money-concepts) | Trend band, liquidity map and volume-profile "hologram" on live BTC/USDT, with an alert when all three agree |
 | [`3commas-bots/`](3commas-bots) | hosted trading bots | [freqtrade](https://github.com/freqtrade/freqtrade), [hummingbot](https://github.com/hummingbot/hummingbot) | A DCA bot in dry-run and a market maker on a paper connector, with one evening summary |
 | [`trade-ideas/`](trade-ideas) | an AI stock scanner | [qlib](https://github.com/microsoft/qlib), [RD-Agent](https://github.com/microsoft/RD-Agent) | A daily S&P 500 scan: top 10 long and short ideas with the 3 features behind each |
-| [`research-floor/`](research-floor) | a fund you can walk around | [yfinance](https://github.com/ranaroussi/yfinance), [FastAPI](https://github.com/fastapi/fastapi) | A walkable pixel-art office running a $1,000,000 paper fund: three rooms research 18 stocks, trade a paper book, and you play the owner |
+| [`research-floor/`](research-floor) | a fund you can walk around | [yfinance](https://github.com/ranaroussi/yfinance), [FastAPI](https://github.com/fastapi/fastapi) | A walkable pixel-art office running a $1,000,000 paper fund: three rooms research 18 stocks and trade a paper book that is saved between runs. You play the owner, and three strikes replaces a losing desk |
 
 Each folder has its own README with setup steps and the details behind every number.
+
+<p align="center"><img src="tradingview/ref/round3.png" alt="Three indicators and a signal log on live BTC/USDT" width="900"></p>
 
 <p align="center"><img src="bloomberg-terminal/ref/round3.png" alt="Terminal dashboard" width="900"></p>
 
