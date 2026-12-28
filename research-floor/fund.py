@@ -6,6 +6,7 @@ else in the project: a "fill" is a line added to a list in memory.
   room_weights()   turns a room's theses into signed target weights
   Fund.rebalance() moves each name toward its target with paper fills
   Fund.mark()      sets the price every position is valued at
+  Fund.to_dict()   / Fund.from_dict() save and restore the book, so the track record survives a restart
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ MAX_GROSS = 0.90         # a room's longs plus shorts, as a share of its NAV
 MAX_NAME = 0.18          # one name, as a share of room NAV
 MIN_NOTIONAL = 400.0     # smaller trades are ignored
 KEEP_FILLS, SHOW_FILLS = 200, 40
+KEEP_HISTORY, SHOW_HISTORY = 5000, 400
 
 
 def room_weights(theses: dict[str, dict], style: str) -> dict[str, float]:
@@ -51,6 +53,32 @@ class Fund:
         self.marks: dict[str, float] = {}
         self.prev: dict[str, float] = {}
         self.fills: list[dict] = []
+        self.history: list[list[float]] = [[time.time(), float(start)]]      # [time, AUM] each time AUM changes
+
+    # ---- saving ----
+    def to_dict(self) -> dict:
+        with self.lock:
+            return {"start": self.start, "rooms": self.rooms, "marks": self.marks, "prev": self.prev,
+                    "fills": self.fills, "history": self.history}
+
+    @classmethod
+    def from_dict(cls, d: dict, rooms: list[str]) -> "Fund":
+        """Rebuild a saved book. Raises ValueError if it was saved for a different set of rooms."""
+        if sorted(d.get("rooms", {})) != sorted(rooms):
+            raise ValueError("saved book has different rooms")
+        f = cls(rooms, float(d["start"]))
+        f.rooms = {r: {"start": float(d["rooms"][r]["start"]), "cash": float(d["rooms"][r]["cash"]),
+                       "positions": {t: {"qty": int(x["qty"]), "avg": float(x["avg"])} for t, x in d["rooms"][r]["positions"].items()}}
+                   for r in rooms}
+        f.marks, f.prev = dict(d.get("marks", {})), dict(d.get("prev", {}))
+        f.fills, f.history = list(d.get("fills", []))[-KEEP_FILLS:], [list(x) for x in d.get("history", [])][-KEEP_HISTORY:] or f.history
+        return f
+
+    def _record(self) -> None:
+        aum = round(sum(self.room_nav(r) for r in self.rooms), 2)
+        if aum != self.history[-1][1]:
+            self.history.append([time.time(), aum])
+            del self.history[:-KEEP_HISTORY]
 
     # ---- prices ----
     def mark(self, prices: dict[str, float], prev: dict[str, float] | None = None) -> None:
@@ -58,6 +86,7 @@ class Fund:
             self.marks.update({t: float(p) for t, p in prices.items()})
             if prev:
                 self.prev.update({t: float(p) for t, p in prev.items()})
+            self._record()
 
     # ---- trading ----
     def owner_of(self, ticker: str) -> str | None:
@@ -91,6 +120,7 @@ class Fund:
                  "side": ("buy" if old >= 0 else "cover") if qty > 0 else ("sell" if old > 0 else "short")}
             self.fills.append(f)
             del self.fills[:-KEEP_FILLS]
+            self._record()
             return f
 
     def rebalance(self, room: str, weights: dict[str, float], prices: dict[str, float], who: dict | None = None) -> list[dict]:
@@ -129,4 +159,5 @@ class Fund:
                             "gross": round(sum(abs(x["value"]) for x in pos), 2), "positions": pos}
             aum = round(sum(x["nav"] for x in rooms.values()), 2)
             return {"aum": aum, "start": self.start, "pnl": round(aum - self.start, 2), "day_pnl": round(day, 2),
-                    "cash": round(sum(x["cash"] for x in rooms.values()), 2), "rooms": rooms, "fills": self.fills[-SHOW_FILLS:]}
+                    "cash": round(sum(x["cash"] for x in rooms.values()), 2), "rooms": rooms, "fills": self.fills[-SHOW_FILLS:],
+                    "history": self.history[-SHOW_HISTORY:]}

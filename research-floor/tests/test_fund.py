@@ -82,6 +82,21 @@ def test_weights_and_rebalance():
     assert {x["who"] for x in fills} == {"L", "S"} and f.rebalance("tech", w, {"A": 100.0, "B": 50.0, "C": 10.0}) == []
 
 
+def test_book_survives_a_save_and_load():
+    import json
+    f = Fund(ROOMS)
+    f.mark({"AAPL": 210.0, "BAC": 45.0}, prev={"AAPL": 200.0, "BAC": 50.0})
+    f.fill("tech", "AAPL", 100, 200.0, "L"); f.fill("banks", "BAC", -200, 50.0, "S")
+    g = Fund.from_dict(json.loads(json.dumps(f.to_dict())), ROOMS)
+    assert g.snapshot()["rooms"] == f.snapshot()["rooms"] and g.snapshot()["aum"] == 1_002_000.0
+    assert [x["ticker"] for x in g.fills] == ["AAPL", "BAC"] and g.history[-1][1] == 1_002_000.0 and g.history[0][1] == 1_000_000.0
+    try:
+        Fund.from_dict(f.to_dict(), ["tech", "crypto"])
+        assert False, "a book saved for other rooms must be refused"
+    except ValueError:
+        pass
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:
