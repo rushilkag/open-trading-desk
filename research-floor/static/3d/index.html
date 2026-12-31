@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fund Floor 3D</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="cross" aria-hidden="true"></div>
+<div id="prompt" hidden><div id="pWho"></div><div id="pKeys"></div></div>
+
+<header id="hud">
+  <span class="brand">FUND FLOOR <small>3D</small></span>
+  <span class="k">Fund</span> <b id="aum">n/a</b>
+  <span class="k">P&amp;L</span> <b id="pnl">n/a</b>
+  <canvas id="eq" width="200" height="40" title="Fund value since the book was opened"></canvas>
+  <span class="paper">Paper only</span>
+  <span class="tag" id="mode"></span>
+  <a class="tag link" id="to2d" href="/">2D view</a>
+</header>
+<div id="where"></div>
+<div id="banner" hidden></div>
+<div id="hint" hidden></div>
+<div id="perf" hidden></div>
+<footer id="keys"><b>WASD</b> walk · <b>Shift</b> run · <b>Mouse</b> look · <b>E</b> read a screen or board · <b>F</b> or click: punch · <b>M</b> <span id="snd">sound on</span> · <b>Esc</b> close or free the mouse · <b>P</b> frame rate<span class="paperline">Paper trading only. No broker, no live orders, not financial advice.</span></footer>
+
+<section id="screen" class="panel" hidden>
+  <div class="bar"><span id="scTitle"></span><button id="scClose" type="button">Esc</button></div>
+  <div class="scmeta" id="scMeta"></div>
+  <canvas id="scChart" width="500" height="110"></canvas>
+  <ul id="scLines"></ul>
+  <table id="scRows"></table>
+</section>
+
+<section id="strat" class="panel wide" hidden>
+  <div class="bar"><span id="stTitle"></span><button id="stClose" type="button">Esc</button></div>
+  <div id="stBody"></div>
+</section>
+
+<div id="start">
+  <div class="card">
+    <h1>FUND FLOOR <small>3D</small></h1>
+    <p>You own a $1,000,000 paper fund. Walk the floor, read the screens, and punch the desks that lose money.</p>
+    <table>
+      <tr><td><b>WASD</b> / arrows</td><td>Walk. Hold <b>Shift</b> to run</td></tr>
+      <tr><td><b>Mouse</b></td><td>Look around</td></tr>
+      <tr><td><b>E</b></td><td>Read the screen of the person you look at, or open a strategy board</td></tr>
+      <tr><td><b>F</b> or click</td><td>Punch. A red marker means that desk is underperforming</td></tr>
+      <tr><td><b>M</b> · <b>Esc</b></td><td>Sound on or off · close a panel or free the mouse</td></tr>
+    </table>
+    <button id="go" type="button">Click to walk in</button>
+    <div id="status">Connecting to the floor…</div>
+    <div class="fine">Paper only. No broker, no exchange keys, no real orders. <a href="/">Open the 2D view</a></div>
+  </div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

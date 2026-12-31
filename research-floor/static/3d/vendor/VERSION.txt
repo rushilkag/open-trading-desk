@@ -1,0 +1,4 @@
+three.js 0.170.0 (r170), MIT licence.
+File: build/three.module.min.js from https://registry.npmjs.org/three/-/three-0.170.0.tgz
+sha256: 08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7
+Saved here so the 3D floor works offline. Do not swap versions without retesting.
