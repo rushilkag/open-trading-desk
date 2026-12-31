@@ -8,8 +8,14 @@ Director. They research the room's six stocks with real Yahoo Finance data (rese
 trade a paper book (fund.py). You are the owner: walk around, read their screens, hit the desks
 that are losing money. Three strikes and that desk gets a new hire.
 
+Each room runs one strategy from strategies.py. The owner can pick another (POST /api/strategy) and it
+starts on the room's next pass. backtest.py tests every strategy on past prices in a separate process.
+
 The book is saved to data/book.json after every change, so the fund keeps its track record
 across restarts. FRESH=1 ./run.sh starts again at $1,000,000.
+
+Settings (environment): PORT, PACE, FRESH=1, DATA_DIR (where book.json and backtests.json live, default ./data),
+NO_CLAUDE=1 (never call the API, even with a key), NO_BACKTEST=1 (never start a backtest run).
 
 Paper only: there is no broker, no exchange key and no order routing anywhere in this project.
 """
@@ -18,6 +24,8 @@ from __future__ import annotations
 import json
 import os
 import random
+import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -31,8 +39,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import agents
+import backtest as BT
 import fund as F
 import research as R
+import strategies as S
 
 ROOT = Path(__file__).resolve().parent
 PACE = float(os.environ.get("PACE", "1.0"))          # 2.0 = twice as slow, 0.5 = twice as fast
@@ -48,7 +58,10 @@ FIRST_DAY_LINES = ["It's my first day. That book isn't mine yet.", "I just got h
 SPARE_NAMES = ["Ivy", "Max", "Noor", "Eli", "Uma", "Rex", "Gia", "Abe", "Lux", "Kit", "Roz", "Dov", "Mei", "Sol", "Tess", "Hank",
                "Bea", "Cy", "Fern", "Gus", "Lola", "Ned", "Opal", "Pax", "Quinn", "Rae", "Sid", "Tova", "Vic", "Wren"]
 STRIKES, GRACE_S = 3, 90            # hits on a red desk before it is replaced; seconds a new hire cannot be shamed
-STATE_FILE = ROOT / "data" / "book.json"
+DATA_DIR = Path(os.environ.get("DATA_DIR") or ROOT / "data").expanduser()
+STATE_FILE = DATA_DIR / "book.json"
+BACKTEST_FILE = DATA_DIR / "backtests.json"
+BACKTEST_MAX_AGE_S = 7 * 86400       # saved backtests older than this are redone in the background
 
 app = FastAPI(title="Fund Floor")
 app.add_middleware(GZipMiddleware, minimum_size=2000)
@@ -60,6 +73,8 @@ rooms: dict[str, dict] = {}
 for n, (rid, cfg) in enumerate(R.ROOMS.items()):
     rooms[rid] = {"id": rid, "name": cfg["name"], "color": cfg["color"], "style": cfg["style"], "tickers": cfg["tickers"],
                   "current": None, "phase": "waiting for data", "pass": 0, "theses": {}, "sparks": {}, "targets": {},
+                  "strategy": S.get(S.DEFAULT).describe(), "strategies": [{**x, **BT.HEADLINE_NONE} for x in S.menu()],
+                  "next_strategy": None, "backtest": None, "backtest_status": "missing",
                   "people": [{"id": f"{rid}-{role}", "name": NAMES[n * 5 + k], "role": role, "title": title, "place": "desk",
                               "activity": "waiting for data", "bubble": "", "bubble_at": 0.0, "shame": 0, "score": 0.0,
                               "flinch_until": 0.0, "hires": 0, "out_until": 0.0, "joined_at": 0.0,
@@ -73,7 +88,7 @@ money = lambda x: f"{'-' if x < 0 else '+'}${abs(x):,.2f}"
 def say(room: dict, person: dict, text: str, situation: str | None = None, cache: bool = True) -> str:
     """`text` is the rule-based line. With a key set, Claude rewords it; the numbers in it stay the same."""
     if agents.enabled():
-        who = f"{person['name']}, the {person['title']} in the {room['name']} room"
+        who = f"{person['name']}, the {person['title']} in the {room['name']} room, which runs the {room['strategy']['name']} strategy"
         text = agents.line(who, situation or f"You are telling the room this, keeping every number exactly: {text}", text, cache)
     with lock:
         person["bubble"], person["bubble_at"] = text, time.time()
@@ -94,9 +109,10 @@ def save_state() -> None:
     try:
         with lock:
             staff = {p["id"]: {"name": p["name"], "shame": p["shame"], "hires": p["hires"]} for r in rooms.values() for p in r["people"]}
-        STATE_FILE.parent.mkdir(exist_ok=True)
+            chosen = {rid: {"active": r["strategy"]["id"], "next": r["next_strategy"]} for rid, r in rooms.items()}
+        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = STATE_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"version": 1, "saved_at": time.time(), "fund": FUND.to_dict(), "staff": staff}))
+        tmp.write_text(json.dumps({"version": 2, "saved_at": time.time(), "fund": FUND.to_dict(), "staff": staff, "strategies": chosen}))
         tmp.replace(STATE_FILE)
     except OSError:
         pass                                                 # a read-only folder just means no track record is kept
@@ -115,6 +131,14 @@ def load_state() -> bool:
             if saved:
                 p.update(name=str(saved["name"]), shame=int(saved["shame"]), hires=int(saved["hires"]))
                 p["screen"]["title"] = f"{p['name']} · {p['title']}"
+    chosen = d.get("strategies")                             # missing in books saved before strategies existed
+    with lock:
+        for rid, r in rooms.items():
+            c = chosen.get(rid) if isinstance(chosen, dict) else None
+            active, nxt = (c.get("active"), c.get("next")) if isinstance(c, dict) else (None, None)
+            r["strategy"] = S.get(active if active in S.STRATEGIES else S.DEFAULT).describe()
+            r["next_strategy"] = nxt if nxt in S.STRATEGIES and nxt != r["strategy"]["id"] else None
+        show_backtests()
     return True
 
 
@@ -154,7 +178,7 @@ def book_screens(room: dict) -> None:
                [f"No {'long' if sign > 0 else 'short'} calls from this room, so nothing on."],
                rows=head + [[f"{p['ticker']}  {p['qty']:+,} @ {p['avg']:,.2f}", f"mark {p['mark']:,.2f}  {money(p['pnl'])}"] for p in pos]
                + [[f"Target {t}", f"{w * 100:+.1f}% of NAV"] for t, w in tg])
-    screen(md, "pnl", lines=[f"{room['name']} book, {room['style']} style. Marked at the latest close."],
+    screen(md, "pnl", lines=[f"{room['name']} book, running {room['strategy']['name']}. Marked at the latest close."],
            rows=head + [["Gross exposure", f"${book['gross']:,.0f}"]] + [[f"{p['ticker']}  {p['qty']:+,}", money(p["pnl"])] for p in book["positions"]])
 
 
@@ -182,99 +206,183 @@ def data_worker() -> None:
         time.sleep(20)
 
 
+# ---- backtests: made by backtest.py in its own process, only ever read here ----
+backtests = {"status": "missing", "made_at": None, "rooms": {}, "fund": {}, "assumptions": [], "periods": None, "data_through": None}
+
+
+def show_backtests() -> None:
+    """Put the saved results on each room: the active strategy's backtest, and headline numbers for every choice. Call with `lock` held."""
+    for rid, room in rooms.items():
+        per = backtests["rooms"].get(rid, {})
+        room["backtest"], room["backtest_status"] = per.get(room["strategy"]["id"]), backtests["status"]
+        room["strategies"] = [{**x, **BT.headline(per.get(x["id"]))} for x in S.menu()]
+
+
+def read_backtests(code: str) -> bool:
+    """Load BACKTEST_FILE if it was made by this strategy code. The fund-wide results are kept without their curves."""
+    saved = BT.load(BACKTEST_FILE)
+    if not saved or saved.get("code") != code:
+        return False
+    slim = {sid: {k: v for k, v in rec.items() if "curve" not in k} for sid, rec in saved.get("fund", {}).items()}
+    with lock:
+        backtests.update({k: saved.get(k, backtests[k]) for k in backtests if k not in ("status", "fund")}, status="ready", fund=slim)
+        show_backtests()
+    return True
+
+
+def backtest_worker() -> None:
+    """Shows saved backtests. If they are missing, a week old or made by older strategy code, runs backtest.py as a
+    separate low-priority process, so a run never holds up the floor or /api/state."""
+    proc, seen, retry_at, code = None, None, 0.0, BT.fingerprint()
+    while True:
+        try:
+            stamp = BACKTEST_FILE.stat().st_mtime if BACKTEST_FILE.exists() else None
+            if stamp != seen:
+                seen = stamp
+                read_backtests(code)
+            fresh = backtests["made_at"] is not None and time.time() - backtests["made_at"] < BACKTEST_MAX_AGE_S
+            if proc is not None and proc.poll() is not None:
+                proc = None
+                if not fresh:                                # it failed, or wrote results for other code: wait before trying again
+                    retry_at = time.time() + 1800
+                    if backtests["made_at"] is None:
+                        backtests["status"] = "failed"
+            if proc is None and not fresh and time.time() >= retry_at and os.environ.get("NO_BACKTEST") != "1":
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+                with open(DATA_DIR / "backtest.log", "ab") as log:
+                    proc = subprocess.Popen([sys.executable, str(ROOT / "backtest.py"), "--out", str(BACKTEST_FILE), "--quiet"],
+                                            cwd=ROOT, stdout=log, stderr=log, preexec_fn=(lambda: os.nice(10)) if hasattr(os, "nice") else None)
+                if backtests["made_at"] is None:
+                    backtests["status"] = "running"
+            with lock:
+                show_backtests()
+        except Exception:
+            pass
+        time.sleep(5)
+
+
 # ---- one room ----
-def room_worker(room: dict) -> None:
+def spark_of(view: S.View, t: str) -> list[float]:
+    return [round(float(x), 2) for x in view.close(t)[-40:]]
+
+
+def begin_pass(room: dict) -> tuple[S.Strategy, bool]:
+    """A strategy the owner picked starts here, at the top of a pass, and never in the middle of one."""
+    with lock:
+        nxt, room["next_strategy"] = room["next_strategy"], None
+        changed = nxt in S.STRATEGIES and nxt != room["strategy"]["id"]
+        if changed:
+            room["strategy"] = S.get(nxt).describe()
+            room["theses"], room["targets"] = {}, {}         # the old strategy's calls are not this one's
+            show_backtests()
+    if nxt:
+        save_state()
+    return S.get(room["strategy"]["id"]), changed
+
+
+def run_pass(room: dict) -> None:
+    """One pass of a room: research each stock, post the calls, then trade the paper book toward the strategy's targets."""
     tape, book, long_t, short_t, md = room["people"]
+    prices, info, prior = data["prices"], data["info"], data["prior"]
+    strat, changed = begin_pass(room)
+    act = strat.activity
+    # The desk decides on the PRIOR close and is marked at the latest one, so no call ever sees the move it is scored on.
+    hist = {t: prices[t].iloc[:-1] for t in room["tickers"] + [R.BENCH] if t in prices}
+    view = S.make_view(hist, room["tickers"], info, room["style"])
+    decision = strat.decide(view)
+    room["pass"] += 1
+    with lock:
+        room["sparks"] = {t: spark_of(view, t) for t in view.tickers}
+    if changed:
+        room["current"], room["phase"] = None, "changing strategy"
+        for p in room["people"]:
+            setp(p, "board", f"hearing the new strategy: {strat.name}")
+        say(room, md, f"New strategy from this pass: {strat.name}. {strat.summary}")
+        nap(4)
+    for t in view.tickers:
+        th = decision.theses[t]
+        desk, as_of = th["desk"], [["As of close", th["as_of"]], ["Price", f"${th['price']:,.2f}"]]
+        room["current"], room["phase"] = t, "researching"
+        setp(tape, "desk", act["tape"][0].format(t=t))
+        setp(book, "desk", act["book"][0].format(t=t))
+        setp(md, "desk", act["md"].format(t=t))
+        for tr in (long_t, short_t):
+            setp(tr, "desk", "watching the book")
+        nap(3)
+        setp(tape, "desk", act["tape"][1].format(t=t))
+        setp(book, "desk", act["book"][1].format(t=t))
+        nap(3)
+        screen(tape, "research", t, room["sparks"][t], desk["tape"]["lines"], desk["tape"]["rows"] + as_of)
+        say(room, tape, desk["tape"]["say"])
+        nap(2.2)
+        screen(book, "research", t, room["sparks"][t], desk["book"]["lines"], desk["book"]["rows"] + as_of[:1])
+        say(room, book, desk["book"]["say"])
+        nap(2.2)
+        room["phase"] = "debating"
+        for p in room["people"]:
+            setp(p, "board", act["board"].format(t=t))
+        nap(4.5)
+        with lock:
+            room["theses"][t] = th
+        screen(md, "thesis", t, room["sparks"][t], desk["md"]["lines"], desk["md"]["rows"])
+        say(room, md, desk["md"]["say"])
+        nap(3.5)
+    # ---- trading: the strategy's target weights -> paper fills at the close the calls were made on ----
+    room["current"], room["phase"] = None, "trading"
+    weights = decision.weights
+    with lock:
+        room["targets"] = weights
+    n_long, n_short = sum(w > 0 for w in weights.values()), sum(w < 0 for w in weights.values())
+    setp(long_t, "pit", f"working {n_long} long {'name' if n_long == 1 else 'names'}")
+    setp(short_t, "pit", f"working {n_short} short {'name' if n_short == 1 else 'names'}")
+    setp(md, "desk", "signing the blotter")
+    setp(tape, "desk", "filing notes")
+    setp(book, "desk", "filing notes")
+    nap(5)
+    fills = FUND.rebalance(room["id"], weights, prior, who={"long": long_t["name"], "short": short_t["name"]})
+    save_state()
+    snap = FUND.snapshot()
+    score_room(room, snap)
+    book_screens(room)
+    for trader, sign, verb in ((long_t, 1, "Bought"), (short_t, -1, "Shorted")):
+        mine = [f for f in fills if f["who"] == trader["name"]]
+        pos = [p for p in snap["rooms"][room["id"]]["positions"] if p["qty"] * sign > 0]
+        gross = sum(abs(p["value"]) for p in pos)
+        opened = [f["ticker"] for f in mine if f["side"] in ("buy", "short")]
+        if opened:
+            say(room, trader, f"{verb} {', '.join(opened)}. {'Long' if sign > 0 else 'Short'} book is ${gross:,.0f}.")
+        elif mine:
+            say(room, trader, f"Trimmed {', '.join(f['ticker'] for f in mine)}. {'Long' if sign > 0 else 'Short'} book is ${gross:,.0f}.")
+        elif pos:
+            say(room, trader, f"{'Long' if sign > 0 else 'Short'} book is on target at ${gross:,.0f}. No trades.")
+        else:
+            say(room, trader, f"{strat.name} has no {'longs' if sign > 0 else 'shorts'} for us today. Nothing to trade.")
+        nap(2.2)
+    say(room, md, f"Blotter signed. Room P&L is {money(snap['rooms'][room['id']]['pnl'])}.")
+    nap(3)
+
+
+def room_worker(room: dict) -> None:
     time.sleep(random.uniform(0, 5))
     while True:
         tickers = [t for t in room["tickers"] if t in data["prices"] and t in data["info"]]
         if R.BENCH not in data["prices"] or len(tickers) < len(room["tickers"]):
             time.sleep(2)
             continue
-        prices, info, prior, seen = data["prices"], data["info"], data["prior"], data["prices_at"]
-        # The desk decides on the PRIOR close and is marked at the latest one, so no call ever sees the move it is scored on.
-        hist = {t: prices[t].iloc[:-1] for t in tickers + [R.BENCH]}
-        m = {t: R.metrics(hist[t], hist[R.BENCH]) for t in tickers}
-        room["pass"] += 1
-        with lock:
-            room["sparks"] = {t: m[t]["spark"] for t in tickers}
-        for t in tickers:
-            room["current"], room["phase"] = t, "researching"
-            setp(tape, "desk", f"pulling the {t} tape")
-            setp(book, "desk", f"pulling {t} filings")
-            setp(md, "desk", f"reading up on {t}")
-            for tr in (long_t, short_t):
-                setp(tr, "desk", "watching the book")
-            nap(3)
-            setp(tape, "desk", f"charting {t} against its averages")
-            setp(book, "desk", f"checking {t} valuation and risk")
-            nap(3)
-            trend = R.trend_note(t, m[t], m)
-            value = R.value_note(t, m[t], info[t], {k: info[k] for k in tickers})
-            risk = R.risk_note(t, m[t])
-            screen(tape, "research", t, m[t]["spark"], trend["points"], [["Trend score", f"{trend['score']:+.2f}"],
-                   ["As of close", m[t]["date"]], ["Price", f"${m[t]['price']:,.2f}"]])
-            say(room, tape, trend["say"])
-            nap(2.2)
-            screen(book, "research", t, m[t]["spark"], value["points"] + risk["points"],
-                   [["Value score", f"{value['score']:+.2f}"], ["Risk", risk["level"]], ["As of close", m[t]["date"]]])
-            say(room, book, f"{value['say']}. Risk is {risk['level']}.")
-            nap(2.2)
-            room["phase"] = "debating"
-            for p in room["people"]:
-                setp(p, "board", f"debating {t} at the board")
-            nap(4.5)
-            th = R.thesis(t, m[t], info[t], trend, value, risk)
-            with lock:
-                room["theses"][t] = th
-            screen(md, "thesis", t, m[t]["spark"], [th["headline"], f"Wrong if: {th['wrong_if']}", f"Risk: {th['risk']}"],
-                   [["Call", th["stance"]], ["Conviction", f"{th['conviction']}/5"], ["Score", f"{th['score']:+.2f}"]])
-            say(room, md, f"{th['stance']} {t}, conviction {th['conviction']}/5. "
-                + (lambda h: h[:1].upper() + h[1:])(th["headline"].split(": ", 1)[-1]) + ".")
-            nap(3.5)
-        # ---- trading: theses -> target weights -> paper fills at the close the calls were made on ----
-        room["current"], room["phase"] = None, "trading"
-        weights = F.room_weights(room["theses"], room["style"])
-        with lock:
-            room["targets"] = weights
-        n_long, n_short = sum(w > 0 for w in weights.values()), sum(w < 0 for w in weights.values())
-        setp(long_t, "pit", f"working {n_long} long {'name' if n_long == 1 else 'names'}")
-        setp(short_t, "pit", f"working {n_short} short {'name' if n_short == 1 else 'names'}")
-        setp(md, "desk", "signing the blotter")
-        setp(tape, "desk", "filing notes")
-        setp(book, "desk", "filing notes")
-        nap(5)
-        fills = FUND.rebalance(room["id"], weights, prior, who={"long": long_t["name"], "short": short_t["name"]})
-        save_state()
-        snap = FUND.snapshot()
-        score_room(room, snap)
-        book_screens(room)
-        for trader, sign, verb in ((long_t, 1, "Bought"), (short_t, -1, "Shorted")):
-            mine = [f for f in fills if f["who"] == trader["name"]]
-            pos = [p for p in snap["rooms"][room["id"]]["positions"] if p["qty"] * sign > 0]
-            gross = sum(abs(p["value"]) for p in pos)
-            opened = [f["ticker"] for f in mine if f["side"] in ("buy", "short")]
-            if opened:
-                say(room, trader, f"{verb} {', '.join(opened)}. {'Long' if sign > 0 else 'Short'} book is ${gross:,.0f}.")
-            elif mine:
-                say(room, trader, f"Trimmed {', '.join(f['ticker'] for f in mine)}. {'Long' if sign > 0 else 'Short'} book is ${gross:,.0f}.")
-            elif pos:
-                say(room, trader, f"{'Long' if sign > 0 else 'Short'} book is on target at ${gross:,.0f}. No trades.")
-            else:
-                say(room, trader, f"No {'long' if sign > 0 else 'short'} calls from research. Nothing to trade.")
-            nap(2.2)
-        say(room, md, f"Blotter signed. Room P&L is {money(snap['rooms'][room['id']]['pnl'])}.")
-        nap(3)
-        # ---- break until fresh prices (or a couple of minutes, whichever comes first) ----
+        seen = data["prices_at"]
+        run_pass(room)
+        # ---- break until fresh prices (or a couple of minutes, whichever comes first). A newly picked strategy ends it early ----
         room["phase"] = "on a break"
         until = time.time() + 55 * PACE
-        while time.time() < until or (data["prices_at"] == seen and time.time() < until + 60):
+        while (time.time() < until or (data["prices_at"] == seen and time.time() < until + 60)) and not room["next_strategy"]:
             for p in room["people"]:
                 r = random.random()
                 setp(p, "coffee" if r < 0.3 else "board" if r < 0.42 else "desk",
                      "getting coffee" if r < 0.3 else "re-reading the board" if r < 0.42 else "waiting for fresh prices")
             book_screens(room)
-            nap(7)
+            end = time.time() + 7 * PACE * random.uniform(0.85, 1.2)
+            while time.time() < end and not room["next_strategy"]:
+                time.sleep(0.25)
 
 
 # ---- api ----
@@ -296,7 +404,35 @@ def state() -> JSONResponse:
         return JSONResponse({"now": time.time(), "rooms": list(rooms.values()), "feed": feed[-40:], "market": market, "tape": tape,
                              "strikes": STRIKES,
                              "error": data["error"], "loading": not data["prices"], "fund": snap,
-                             "claude": agents.enabled(), "owner": "You"})
+                             "claude": agents.enabled(), "owner": "You",
+                             "backtests": {k: backtests[k] for k in ("status", "made_at", "data_through", "periods", "assumptions", "fund")}})
+
+
+class Pick(BaseModel):
+    room: str
+    strategy: str
+
+
+@app.post("/api/strategy")
+def pick_strategy(body: Pick) -> dict:
+    """The owner picks a strategy for a room. It starts on the room's next pass. Picking the active one cancels a pending change."""
+    room = rooms.get(body.room)
+    if room is None:
+        raise HTTPException(404, f"no room with the id {body.room!r}")
+    if body.strategy not in S.STRATEGIES:
+        raise HTTPException(404, f"no strategy with the id {body.strategy!r}")
+    with lock:
+        before = room["next_strategy"]
+        room["next_strategy"] = None if body.strategy == room["strategy"]["id"] else body.strategy
+        if room["next_strategy"] != before:
+            name = S.get(body.strategy).name
+            feed.append({"t": time.time(), "room": room["name"], "color": room["color"], "who": "You", "title": "Owner",
+                         "text": f"{room['name']} switches to {name} on its next pass." if room["next_strategy"] else
+                                 f"{room['name']} stays on {name}. The change is cancelled."})
+            del feed[:-80]
+        out = {"ok": True, "room": room["id"], "strategy": room["strategy"]["id"], "next_strategy": room["next_strategy"]}
+    save_state()
+    return out
 
 
 class Hit(BaseModel):
@@ -365,8 +501,9 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 if __name__ == "__main__":
     if os.environ.get("FRESH") != "1" and load_state():
-        print(f"Loaded the saved book from {STATE_FILE.relative_to(ROOT)} (FRESH=1 starts over)")
+        print(f"Loaded the saved book from {STATE_FILE} (FRESH=1 starts over)")
     threading.Thread(target=data_worker, daemon=True).start()
+    threading.Thread(target=backtest_worker, daemon=True).start()
     for r in rooms.values():
         threading.Thread(target=room_worker, args=(r,), daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8060")), log_level="warning")

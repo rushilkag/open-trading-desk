@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fund import MAX_GROSS, MAX_NAME, Fund, room_weights  # noqa: E402
+from fund import MAX_GROSS, MAX_NAME, Fund, apply_limits, room_weights  # noqa: E402
 
 ROOMS = ["tech", "energy", "banks"]
 
@@ -95,6 +95,41 @@ def test_book_survives_a_save_and_load():
         assert False, "a book saved for other rooms must be refused"
     except ValueError:
         pass
+
+
+def test_limits_apply_to_any_weights_however_they_were_made():
+    assert apply_limits({"A": 0.5, "B": -0.5, "C": 0.1}) == {"A": MAX_NAME, "B": -MAX_NAME, "C": 0.1}      # one name is capped first
+    six = apply_limits({k: 1.0 for k in "ABCDEF"})
+    assert abs(sum(six.values()) - MAX_GROSS) < 1e-3 and max(six.values()) <= MAX_NAME                    # then the total
+    assert apply_limits({"A": 0.15, "B": -0.1}) == {"A": 0.15, "B": -0.1}                                 # inside the limits: untouched
+    f = Fund(ROOMS)
+    f.rebalance("tech", {"A": 0.9, "B": -0.9}, {"A": 100.0, "B": 100.0})                                  # the book enforces them too
+    pos = f.rooms["tech"]["positions"]
+    assert pos["A"]["qty"] == int(MAX_NAME * 333_333.34 / 100) and pos["B"]["qty"] == -pos["A"]["qty"]
+
+
+def test_trade_sizes_never_depend_on_a_later_price():
+    """Calls are made on one close and valued at the next. The size of a trade may only use the first."""
+    w, decided_on = {"A": 0.15, "B": -0.1}, {"A": 100.0, "B": 50.0}
+    books = []
+    for later in ({"A": 100.0, "B": 50.0}, {"A": 180.0, "B": 20.0}, {"A": 40.0, "B": 95.0}):              # three different next days
+        f = Fund(ROOMS)
+        f.mark(later)
+        f.rebalance("tech", w, decided_on)
+        books.append(f)
+    sizes = [{t: p["qty"] for t, p in f.rooms["tech"]["positions"].items()} for f in books]
+    assert sizes[0] == sizes[1] == sizes[2] == {"A": int(0.15 * 333_333.34 / 100), "B": int(-0.1 * 333_333.34 / 50)}
+    assert [x["price"] for x in books[1].fills] == [50.0, 100.0]                                           # filled at the decision close
+    assert books[1].snapshot()["rooms"]["tech"]["pnl"] != books[2].snapshot()["rooms"]["tech"]["pnl"]      # only the valuation differs
+    again = books[1].rebalance("tech", w, decided_on)                                                      # same decision, same book: no trade
+    assert again == []
+
+
+def test_a_cost_comes_out_of_cash():
+    f = Fund(ROOMS)
+    f.charge("tech", 12.345)
+    assert abs(f.rooms["tech"]["cash"] - (333_333.34 - 12.345)) < 0.006                                   # kept to the cent
+    assert abs(f.snapshot()["pnl"] + 12.345) < 0.006 and f.rooms["banks"]["cash"] == 333_333.33
 
 
 if __name__ == "__main__":

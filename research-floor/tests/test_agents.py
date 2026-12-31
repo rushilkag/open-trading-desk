@@ -68,6 +68,19 @@ def test_model_without_effort_setting_is_retried():
     os.environ.pop("CLAUDE_MODEL")
 
 
+def test_no_claude_setting_turns_every_call_off():
+    setup(); os.environ.update(ANTHROPIC_API_KEY="test-key", NO_CLAUDE="1")
+    real = agents._env
+    agents._env = lambda name: (_ for _ in ()).throw(AssertionError("the key must not even be looked up"))
+    try:
+        assert not agents.enabled() and agents.line("Maya", "say hi", "FALLBACK") == "FALLBACK" and seen == []
+    finally:
+        agents._env = real
+        os.environ.pop("NO_CLAUDE")
+    replies.append(ok("Back on."))
+    assert agents.enabled() and agents.line("Maya", "say hi again", "FALLBACK") == "Back on."      # default behaviour is unchanged
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

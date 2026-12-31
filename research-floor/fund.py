@@ -3,7 +3,8 @@
 Paper only. There is no broker, no exchange key and no order routing in this file or anywhere
 else in the project: a "fill" is a line added to a list in memory.
 
-  room_weights()   turns a room's theses into signed target weights
+  room_weights()   turns the house strategy's theses into signed target weights
+  apply_limits()   the limits every strategy's target weights go through
   Fund.rebalance() moves each name toward its target with paper fills
   Fund.mark()      sets the price every position is valued at
   Fund.to_dict()   / Fund.from_dict() save and restore the book, so the track record survives a restart
@@ -21,6 +22,15 @@ KEEP_FILLS, SHOW_FILLS = 200, 40
 KEEP_HISTORY, SHOW_HISTORY = 5000, 400
 
 
+def apply_limits(weights: dict[str, float]) -> dict[str, float]:
+    """The book's limits, whatever strategy asked for the weights: at most MAX_NAME in one name, then at most MAX_GROSS in all."""
+    w = {t: max(-MAX_NAME, min(MAX_NAME, float(x))) for t, x in weights.items()}
+    gross = sum(abs(x) for x in w.values())
+    if gross > MAX_GROSS:
+        w = {t: x * MAX_GROSS / gross for t, x in w.items()}
+    return {t: round(x, 4) for t, x in w.items()}
+
+
 def room_weights(theses: dict[str, dict], style: str) -> dict[str, float]:
     """Signed target weight per ticker. WATCH is 0, LONG positive, SHORT negative."""
     w = {}
@@ -35,11 +45,8 @@ def room_weights(theses: dict[str, dict], style: str) -> dict[str, float]:
             mag *= 1.15 if th["notes"]["value"]["score"] > 0 else 0.85
         elif style == "trend":
             mag *= 1.1
-        w[t] = min(mag, MAX_NAME) * (1 if th["stance"] == "LONG" else -1)
-    gross = sum(abs(x) for x in w.values())
-    if gross > MAX_GROSS:
-        w = {t: x * MAX_GROSS / gross for t, x in w.items()}
-    return {t: round(x, 4) for t, x in w.items()}
+        w[t] = mag * (1 if th["stance"] == "LONG" else -1)
+    return apply_limits(w)
 
 
 class Fund:
@@ -123,14 +130,25 @@ class Fund:
             self._record()
             return f
 
-    def rebalance(self, room: str, weights: dict[str, float], prices: dict[str, float], who: dict | None = None) -> list[dict]:
-        """Move each name toward weight * room NAV / mark, filling at prices[ticker]. Sells go first to free cash."""
+    def charge(self, room: str, amount: float) -> None:
+        """Take a cost out of a room's cash. The live floor charges nothing; backtest.py uses this for trading and borrow costs."""
         with self.lock:
-            nav, book, orders = self.room_nav(room), self.rooms[room], []
+            self.rooms[room]["cash"] = round(self.rooms[room]["cash"] - float(amount), 2)
+            self._record()
+
+    def rebalance(self, room: str, weights: dict[str, float], prices: dict[str, float], who: dict | None = None) -> list[dict]:
+        """Move each name toward weight * room NAV / price, filling at prices[ticker]. Sells go first to free cash.
+
+        The weights go through apply_limits() first. Sizes are worked out from `prices`, the same closes the calls were
+        made on and the fills happen at, never from a later mark: a size must not depend on a move it could not have seen.
+        """
+        with self.lock:
+            weights, book, orders = apply_limits(weights), self.rooms[room], []
+            nav = book["cash"] + sum(p["qty"] * prices.get(t, self.marks.get(t, p["avg"])) for t, p in book["positions"].items())
             for t, w in weights.items():
-                if t not in self.marks or t not in prices:
+                if t not in prices or prices[t] <= 0:
                     continue
-                target = int(w * nav / self.marks[t])
+                target = int(w * nav / prices[t])
                 orders.append((target - book["positions"].get(t, {"qty": 0})["qty"], t, w))
             out = []
             for delta, t, w in sorted(orders):

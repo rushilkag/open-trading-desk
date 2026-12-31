@@ -5,7 +5,7 @@ pass through a model. With no ANTHROPIC_API_KEY, or if a call fails, the rule-ba
 that was going to be said anyway is used instead.
 
 The key is read on the server (environment, or a .env file next to this one) and is never sent
-to the browser.
+to the browser. NO_CLAUDE=1 turns every API call off, key or no key, and .env is then not even read.
 """
 from __future__ import annotations
 
@@ -35,8 +35,12 @@ def _env(name: str) -> str:
     return v
 
 
+def off() -> bool:
+    return os.environ.get("NO_CLAUDE", "").strip().lower() in ("1", "true", "yes")
+
+
 def enabled() -> bool:
-    return bool(_env("ANTHROPIC_API_KEY"))
+    return not off() and bool(_env("ANTHROPIC_API_KEY"))
 
 
 def _post(body: dict, key: str, timeout: float) -> dict:
@@ -50,7 +54,7 @@ def _post(body: dict, key: str, timeout: float) -> dict:
 
 def line(persona: str, situation: str, fallback: str, cache: bool = True, timeout: float = 10.0) -> str:
     """One or two sentences for `persona` about `situation`. Returns `fallback` whenever Claude is off or fails."""
-    key = _env("ANTHROPIC_API_KEY")
+    key = "" if off() else _env("ANTHROPIC_API_KEY")
     if not key:
         return fallback
     ck = (persona, situation)
