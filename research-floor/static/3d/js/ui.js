@@ -3,6 +3,7 @@
 // Every piece of server text goes in through textContent, never as HTML.
 import * as D from "./boards.js";
 import { sfx } from "./audio.js";
+import * as Net from "./net.js";
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -72,8 +73,21 @@ export function voice(f) {
 export function hud(s) {
   const f = s.fund || {}, pnl = $("pnl");
   $("aum").textContent = D.usd(f.aum); pnl.textContent = D.usd(f.pnl, true); pnl.className = D.num(f.pnl) ? (f.pnl < 0 ? "down" : "up") : "";
-  $("modeLine").textContent = s.claude ? "Claude is on. " : "Claude is off. ";
+  if (!demo) $("modeLine").textContent = s.claude ? "Claude is on. " : "Claude is off. ";
 }
+// On a website with no server the page plays a recording, and says so wherever it would otherwise pass for today's
+// floor. The links that need the server go: the 2D view is hidden and the report opens the copy saved with the recording.
+let demo = false;
+export function mode(m, session) {
+  demo = m === "demo"; if (!demo) return;
+  const at = D.num(session.recordedAt) ? new Date(session.recordedAt * 1000) : null, day = at ? at.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "";
+  const tag = $("recTag"); tag.hidden = false; tag.textContent = day ? `Recorded ${day}` : "Recorded";
+  tag.title = `A recording of the real floor${at ? ", made " + at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""}. It plays for ${Math.round(session.seconds / 60)} minutes, then starts over.`;
+  $("modeLine").textContent = `This is a recording of the floor${day ? " from " + day : ""}, not live. `;
+  for (const e of document.querySelectorAll(".needs-server")) e.remove();
+  for (const a of document.querySelectorAll('a[href="/report"]')) { if (session.report) { a.href = "demo/report.html"; a.title = "The fund's daily report as it was when this was recorded, in a new tab"; } else a.remove(); }
+}
+if (window.matchMedia && matchMedia("(hover: none) and (pointer: coarse)").matches) $("needKeys").hidden = false;
 let whereTimer = 0, hintTimer = 0;
 export function where(room, book, entered) {
   const w = $("where");
@@ -268,7 +282,7 @@ function renderStrategy() {
   if (room.next_strategy) out.push(el("div", "pending", `Switching to ${nameOf(room, room.next_strategy)} ${D.switchWhen(room)}.`));
   if (st.msg) out.push(el("div", "msg" + (st.bad ? " bad" : ""), st.msg));
 
-  out.push(heading("Switch to"));
+  out.push(heading(demo ? "What this room can run" : "Switch to"));
   if (!list.length) out.push(el("div", "missing", "The server did not send a list of strategies, so there is nothing to choose yet."));
   list.forEach((c, i) => {
     const b = el("button", "opt" + (i === st.sel ? " sel" : "")); b.type = "button";
@@ -282,7 +296,7 @@ function renderStrategy() {
     b.onclick = () => { st.sel = i; pick(); };
     out.push(b);
   });
-  if (list.length) { const k = el("div", "keysline"); k.append(el("b", "", "↑ ↓"), " or a number  ·  ", el("b", "", "Enter"), " select  ·  ", el("b", "", "Esc"), " close"); out.push(k); }
+  if (list.length && !demo) { const k = el("div", "keysline"); k.append(el("b", "", "↑ ↓"), " or a number  ·  ", el("b", "", "Enter"), " select  ·  ", el("b", "", "Esc"), " close"); out.push(k); }
 
   if (more) {
     out.push(heading("Rules of the running strategy"));
@@ -341,7 +355,8 @@ function renderStrategy() {
 }
 function pick() {
   const room = state.rooms[st.ri], c = choices(room)[st.sel]; if (!c) return;
-  if (room.strategy && c.id === room.strategy.id && !room.next_strategy) { st.msg = `${D.str(c.name || c.id)} is already running in this room.`; st.bad = false; sfx.deny(); }
+  if (demo) { st.msg = "A recording cannot switch strategies. Press D to compare their backtests."; st.bad = false; sfx.deny(); }
+  else if (room.strategy && c.id === room.strategy.id && !room.next_strategy) { st.msg = `${D.str(c.name || c.id)} is already running in this room.`; st.bad = false; sfx.deny(); }
   else { st.confirm = true; st.msg = ""; st.moved = true; sfx.pick(); }
   render();
 }
@@ -351,7 +366,7 @@ async function submit() {
   mine.busy = true; render();
   let msg, bad = true;
   try {
-    const r = await fetch("/api/strategy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ room: room.id, strategy: c.id }) });
+    const r = await Net.pickStrategy(room.id, c.id);
     let b = null; try { b = await r.json(); } catch (e) { /* not JSON */ }
     if (r.ok && b && b.ok) {
       bad = false;

@@ -163,3 +163,30 @@ Same data, less of it showing at once. Nothing the server sends was dropped: the
 
 Checked on my own floor on 8063 (stopped again) and read-only on 8061: movement, collision, E, D, H, punching,
 missing and null fields, 120 fps, no console errors. Not committed.
+
+## Added later: the 3D view works on a plain website, from a recording (the owner asked for a public copy)
+
+The owner wants to put the floor on their website so anyone can walk it and punch desks. They chose "each visitor
+gets their own copy", not one shared live floor. No server file was changed.
+
+- `static/3d/` is now a folder that can be uploaded as it is. On the fund's own server nothing changes: the page
+  still polls `/api/state` and posts punches and strategy picks.
+- `js/net.js` decides where data comes from. A server that answers `/api/state` with rooms is live. A site with no
+  such address (a 404, or HTML) plays `demo/session.json`. `?demo` and `?live` force one or the other. A server
+  that answers with a 5xx stays live, so the owner is never shown a recording as if it were today.
+- `demo/session.json` is 12 minutes of `/api/state` from 8061 (31 Dec 2026, evening, market closed, so it has no
+  fills and no Risk, Quant or Skeptic lines). It is the first state plus what changed each second (`js/patch.js`),
+  656 KB. `claude_spend` is left out. `demo/report.html` is `/report` as the server wrote it, which does include
+  its "Claude spend" table.
+- `dev/record_demo.mjs` makes a new recording. It sends GET requests only:
+  `node static/3d/dev/record_demo.mjs --from http://127.0.0.1:8060 --seconds 600`
+- In a recording, punches are scored in the browser by the same rules as `hit()` and `replace()` in app.py: a red
+  desk takes a strike, three strikes fire it, a new hire walks in 5.5 seconds later with an empty scorecard and
+  cannot be struck for 90 seconds. The lines are the no-Claude lines from app.py. If those rules, lines or spare
+  names change in app.py, `js/net.js` needs the same change. Nothing is sent and a reload resets it.
+- In a recording the page says "Recorded <date>" at the top and on the start card, the 2D links are removed, the
+  report link opens the saved copy, and the strategy panel lists the strategies but does not offer a switch.
+
+Checked from a plain file server with no API (root and a subfolder), with `?demo` on 8061 (no API request made),
+live on my own 8063 floor (punch, strategy pick, server away for 6 seconds) and read-only on 8061. 120 fps, no
+console errors. Not committed.

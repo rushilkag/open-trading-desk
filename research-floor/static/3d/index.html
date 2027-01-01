@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fund Floor 3D</title>
+<meta name="description" content="Walk a three-room trading floor that runs a $1,000,000 paper fund. Read the screens and punch the desks that lose money. Paper only: no real orders.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -17,8 +18,9 @@
   <b id="aum" title="Fund value">n/a</b>
   <b id="pnl" title="Profit or loss since the book was opened">n/a</b>
   <span class="paper">Paper only</span>
+  <span class="paper" id="recTag" hidden></span>
   <a id="toReport" href="/report" target="_blank" rel="noopener" title="The fund's one-page daily report, in a new tab">Report</a>
-  <a id="to2d" href="/2d" title="The flat 2D view of the same floor">2D</a>
+  <a id="to2d" class="needs-server" href="/2d" title="The flat 2D view of the same floor">2D</a>
 </header>
 <div id="where"></div>
 <div id="voices"></div>
@@ -59,7 +61,8 @@
     </table>
     <button id="go" type="button">Walk in</button>
     <div id="status">Connecting to the floor…</div>
-    <div class="fine"><span id="modeLine"></span>Paper only: no broker, no real orders. <a href="/2d">2D view</a> · <a href="/report" target="_blank" rel="noopener">Daily report</a></div>
+    <div id="needKeys" class="fine" hidden>This needs a keyboard and a mouse. It will not work on a phone.</div>
+    <div class="fine"><span id="modeLine"></span>Paper only: no broker, no real orders. <span class="needs-server"><a href="/2d">2D view</a> · </span><a href="/report" target="_blank" rel="noopener">Daily report</a></div>
   </div>
 </div>
 <script type="module" src="js/main.js"></script>

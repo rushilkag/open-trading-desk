@@ -1,9 +1,11 @@
-// Fund Floor in first person. Reads /api/state once a second, as the 2D floor does, and draws the same
-// office in 3D. No number is made up here: prices, scores, fills and backtests all come from the server.
+// Fund Floor in first person. Reads the floor's state once a second, as the 2D floor does, and draws the same
+// office in 3D. No number is made up here: prices, scores, fills and backtests all come from the server, or on a
+// website with no server, from a session recorded from one (net.js).
 import * as THREE from "../vendor/three.module.min.js";
 import * as L from "./layout.js";
 import * as D from "./boards.js";
 import * as UI from "./ui.js";
+import * as Net from "./net.js";
 import { buildWorld } from "./world.js";
 import { Staff } from "./staff.js";
 import { Fx } from "./fx.js";
@@ -36,7 +38,7 @@ const keys = new Set(), sig = {};
 let state = null, world = null, boxes = [], serverNow = 0, lastOk = 0, everOk = false, lastFill = null, aim = null, shakeUntil = 0, swingAt = -9;
 // The risk officer and the idea lab speak in the feed but have no desk. The feed only holds about a minute, so
 // their lines are kept here while the page is open (newest first) and each new one is shown on screen.
-const VOICES = ["Risk", "Quant", "Skeptic"], heard = new Set(); let voices = [], firstFeed = true;
+const VOICES = ["Risk", "Quant", "Skeptic"], heard = new Set(); let voices = [], firstFeed = true, loop = 0;
 let locked = false, everLocked = false, refused = false, lastLockFail = 0, quietFails = 0, drag = null, showPerf = false, started = false;
 const perf = { fps: 60, work: 0, frames: 0, since: performance.now(), calls: 0, tris: 0, dpr: Math.min(2, window.devicePixelRatio || 1), slow: 0 };
 
@@ -78,6 +80,7 @@ function onState(s) {
   if (!world) build(s.rooms);
   if (s.rooms.length !== world.nr) s.rooms = s.rooms.slice(0, world.nr);
   state = s; serverNow = D.num(s.now) ? s.now : Date.now() / 1000;
+  if (loop !== Net.loops) { loop = Net.loops; heard.clear(); voices = []; firstFeed = true; lastFill = null; }   // a recording started over: its lines and fills are new again
   staff.sync(s.rooms, s.strikes || 3);
   const fills = s.fund && Array.isArray(s.fund.fills) ? s.fund.fills : [], newest = fills.length ? fills[fills.length - 1].t : 0, stack = {};
   if (lastFill !== null) fills.filter(f => f.t > lastFill).forEach((f, i) => {            // each fill pops up over the pit: longs on the left, shorts on the right
@@ -97,17 +100,14 @@ function onState(s) {
   refresh(); UI.hud(s); UI.setState(s, voices);
 }
 async function poll() {
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 5000);
   try {
-    const r = await fetch("/api/state", { signal: ctl.signal, cache: "no-store" });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    onState(await r.json()); lastOk = performance.now();
-    if (!everOk) { everOk = true; UI.status("The floor is open. Click to walk in."); }
+    onState(await Net.state()); lastOk = performance.now();
+    if (!everOk) { everOk = true; UI.status(Net.mode === "demo" ? "Your punches stay in your browser. Click to walk in." : "The floor is open. Click to walk in."); }
   } catch (e) {
     if (!everOk) UI.status("Cannot reach the floor's server yet. Trying again every second…", true);
     else if (e && !/abort|fetch|network|HTTP/i.test(String(e))) console.error(e);
   }
-  clearTimeout(timer); setTimeout(poll, 1000);
+  setTimeout(poll, 1000);
 }
 
 // ---- what the crosshair is on ----
@@ -159,7 +159,7 @@ async function hit(p) {
   // words pop up a step toward the owner at face height, so they are in view even from arm's length
   const dx = camera.position.x - p.wx, dz = camera.position.z - p.wz, dl = Math.hypot(dx, dz) || 1, wx = p.wx + dx / dl * .35, wz = p.wz + dz / dl * .35, up = p.height - .2;
   try {
-    const r = await (await fetch("/api/hit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: p.id }) })).json();
+    const r = await Net.hit(p.id);
     if (!r.ok) return;
     if (r.line && p.s) { p.s.bubble = r.line; p.s.bubble_at = serverNow; }
     if (p.s && D.num(r.shame)) { p.s.shame = r.shame; p.sync(p.s, state.strikes || 3, fx); }
@@ -320,5 +320,6 @@ function frame(now) {
   }
 }
 
-window.__ff = { player, staff, perf, camera, renderer, get state() { return state; }, get world() { return world; }, get aim() { return aim; }, get locked() { return locked; }, start, punch, interact, UI, get voices() { return voices; } };
-poll(); requestAnimationFrame(frame);
+window.__ff = { player, staff, perf, camera, renderer, get state() { return state; }, get world() { return world; }, get aim() { return aim; }, get locked() { return locked; }, start, punch, interact, UI, get voices() { return voices; }, Net };
+requestAnimationFrame(frame);
+Net.init().then(() => { UI.mode(Net.mode, Net.session); poll(); }, e => UI.status("The recorded session could not be loaded: " + (e && e.message || e), true));

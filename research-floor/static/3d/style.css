@@ -26,6 +26,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); 
 .paper { font-size: 10px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; color: var(--up); border: 1px solid var(--up); padding: 0 6px; text-shadow: none; }
 #hud a { pointer-events: auto; color: var(--dim); text-decoration: none; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; font-weight: 700; }
 #hud a:hover { color: var(--gold); } #toReport { margin-left: auto; }
+#recTag { color: var(--warn); border-color: var(--warn); }
 #where { position: fixed; top: 44px; left: 18px; pointer-events: none; font-size: 12px; color: var(--text); text-shadow: var(--shadow); opacity: 0; transition: opacity 1.2s; }
 #where.show { opacity: 1; transition: opacity .15s; }
 #where b { color: var(--c, #fff); text-transform: uppercase; letter-spacing: 2px; margin-right: 8px; }
