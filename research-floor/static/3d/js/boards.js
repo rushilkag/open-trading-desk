@@ -170,73 +170,55 @@ export function drawCurves(c, bt, x, y, w, h, lw) {
     text(c, v.toFixed(0), x + w - 8, Math.min(y + h - 4, ty), color, FONT(fs, 1), "right");
   }
 }
+// the largest type, up to `size`, at which the text fits in `max` pixels
+function fitText(c, t, max, x, y, color, size, bold, align) {
+  t = str(t); let fs = size; for (; fs > 16; fs -= 2) { c.font = FONT(fs, bold); if (c.measureText(t).width <= max) break; }
+  text(c, clip(c, t, max), x, y, color, FONT(fs, bold), align);
+}
+// The wall shows one strategy, two numbers and a chart. Rules, every other number and the caveats are behind E.
 export function drawStrategy(c, W, H, room) {
-  const st = room.strategy, bt = room.backtest, list = Array.isArray(room.strategies) ? room.strategies : [];
+  const st = room.strategy, bt = room.backtest && typeof room.backtest === "object" ? room.backtest : null, list = Array.isArray(room.strategies) ? room.strategies : [];
+  const own = k => Object.prototype.hasOwnProperty.call(bt, k);
   fill(c, 0, 0, W, H, "#0c1512"); fill(c, 0, 0, W, 64, room.color || "#2c3148"); c.textBaseline = "alphabetic";
-  ctext(c, `STRATEGY BOARD · ${str(room.name).toUpperCase()}`, W * .6, 24, 45, "#10121a", FONT(36, 1));
-  text(c, "PAPER ONLY", W - 24, 45, "#10121a", FONT(30, 1), "right");
-  // left: the strategy and its rules
-  const lx = 28, lw = 700; let y = 126;
+  ctext(c, `STRATEGY · ${str(room.name).toUpperCase()}`, W * .5, 24, 45, "#10121a", FONT(36, 1));
+  if (bt) text(c, `backtest ${str(bt.start) || "?"} to ${str(bt.end) || "?"}`, W - 24, 44, "#10121a", FONT(25, 1), "right");
+  const lx = 32, lw = 700, rx = 780, rw = W - rx - 32; let y = 152;
   if (st && typeof st === "object") {
-    ctext(c, st.name || st.id || "Unnamed strategy", lw, lx, y, "#ffffff", FONT(50, 1)); y += 40;
-    c.font = FONT(23); for (const l of wrap(c, st.summary, lw, 3)) { text(c, l, lx, y, "#b9f5d0"); y += 29; }
-    y += 12; text(c, "RULES", lx, y, "#6fae8b", FONT(20, 1)); y += 30;
-    const rules = Array.isArray(st.rules) ? st.rules : [];
-    if (!rules.length) { text(c, "The server sent no rules for this strategy.", lx, y, DIM, FONT(21)); y += 28; }
-    c.font = FONT(21);
-    for (let i = 0; i < rules.length; i++) {
-      const ls = wrap(c, rules[i], lw - 34, 3);
-      if (y + (ls.length - 1) * 26 > H - 74) { text(c, `+ ${rules.length - i} more: press E`, lx, y, "#ffd866", FONT(20)); y += 26; break; }
-      text(c, `${i + 1}.`, lx, y, "#ffd866", FONT(21, 1)); c.font = FONT(21);
-      for (const l of ls) { text(c, l, lx + 34, y, "#e8f7ee"); y += 26; }
-      y += 5;
-    }
+    fitText(c, st.name || st.id || "Unnamed strategy", lw, lx, y, "#ffffff", 68, 1); y += 46;
+    c.font = FONT(25); for (const l of wrap(c, st.summary, lw, 3)) { text(c, l, lx, y, "#b9f5d0"); y += 33; }
   } else {
-    text(c, "No strategy data", lx, y, "#ffffff", FONT(50, 1)); y += 44;
-    c.font = FONT(25);
-    for (const l of wrap(c, "The server has not sent a strategy for this room. Nothing is shown here until it does.", lw, 4)) { text(c, l, lx, y, "#b9f5d0"); y += 32; }
-    if (room.style) { y += 12; text(c, `Room style, as sent by the server: ${room.style}`, lx, y, "#e8f7ee", FONT(24)); }
+    text(c, "No strategy data", lx, y, "#ffffff", FONT(56, 1)); y += 46; c.font = FONT(25);
+    for (const l of wrap(c, "The server has not sent a strategy for this room." + (room.style ? ` Room style, as sent: ${room.style}.` : ""), lw, 4)) { text(c, l, lx, y, "#b9f5d0"); y += 33; }
   }
-  // right: the backtest of the active strategy against the benchmark
-  const rx = 770, rw = W - rx - 28;
-  text(c, "BACKTEST", rx, 104, "#6fae8b", FONT(22, 1));
-  if (bt && typeof bt === "object") {
-    text(c, `${str(bt.start) || "?"} to ${str(bt.end) || "?"}`, rx + rw, 104, "#c9cde0", FONT(22), "right");
-    drawCurves(c, bt, rx, 116, rw, 250, 5);
-    const bn = str(bt.benchmark_name) || "Benchmark", hasEq = curveVals(bt.equal_curve).length > 1, en = str(bt.equal_name) || "Equal weight";
-    fill(c, rx, 384, 26, 6, "#ffd866"); text(c, "Strategy", rx + 34, 394, "#ffd866", FONT(21, 1));
-    fill(c, rx + 160, 384, 26, 6, "#9aa0b5"); ctext(c, bn, 130, rx + 194, 394, "#c9cde0", FONT(21, 1));
-    if (hasEq) { fill(c, rx + 340, 384, 26, 6, "#8a7fd6"); ctext(c, en, rw - 380, rx + 374, 394, "#b3abf0", FONT(21, 1)); }
-    // a server with a risk officer also sends the same run without it: the two returns sit side by side
-    const noRisk = Object.prototype.hasOwnProperty.call(bt, "no_risk_return_pct");
-    const cells = [["Return", pct(bt.return_pct), bt.return_pct], ...(noRisk ? [["No risk officer", pct(bt.no_risk_return_pct), bt.no_risk_return_pct]] : []),
-      [bn, pct(bt.benchmark_pct), bt.benchmark_pct], [en, pct(bt.equal_pct), bt.equal_pct], ["Worst drop", pct(bt.max_drawdown_pct), bt.max_drawdown_pct],
-      ["Per year", pct(bt.cagr_pct), bt.cagr_pct], ["Sharpe", num(bt.sharpe) ? bt.sharpe.toFixed(2) : "n/a", bt.sharpe], ["Trades", num(bt.trades) ? bt.trades.toLocaleString("en-US") : "n/a", null],
-      ...(noRisk ? [] : [["Cost per trade", num(bt.costs_bps) ? bt.costs_bps + " bp" : "n/a", null]])];
-    cells.forEach(([k, v, sign], i) => {
-      const x = rx + (i % 4) * (rw / 4), yy = 434 + Math.floor(i / 4) * 56;
-      ctext(c, k, rw / 4 - 10, x, yy, "#6fae8b", FONT(18)); text(c, v, x, yy + 28, num(sign) ? (sign < 0 ? DOWN : UP) : "#ffffff", FONT(28, 1));
-    });
+  if (bt) {
+    const bn = str(bt.benchmark_name) || "Benchmark", cw = lw / 2 - 16, x2 = lx + lw / 2;
+    text(c, "RETURN", lx, 342, "#6fae8b", FONT(22, 1)); ctext(c, bn.toUpperCase(), cw, x2, 342, "#6fae8b", FONT(22, 1));
+    fitText(c, pct(bt.return_pct), cw, lx, 424, num(bt.return_pct) ? (bt.return_pct < 0 ? DOWN : UP) : "#ffffff", 86, 1);
+    fitText(c, pct(bt.benchmark_pct), cw, x2, 424, "#c9cde0", 86, 1);
+    let ey = 468;
+    for (const l of [own("no_risk_return_pct") ? `Without the risk officer ${pct(bt.no_risk_return_pct)}` : "", own("equal_pct") ? `Holding the same stocks equally ${pct(bt.equal_pct)}` : ""].filter(Boolean)) { ctext(c, l, lw, lx, ey, "#c9cde0", FONT(22)); ey += 29; }
     // the verdict, straight from the server's own flags, so a strategy that lost says so on the wall
     const verdict = [typeof bt.beat_benchmark === "boolean" ? [bt.beat_benchmark, `${bt.beat_benchmark ? "Beat" : "Lost to"} ${bn}`] : null,
       typeof bt.beat_equal === "boolean" ? [bt.beat_equal, `${bt.beat_equal ? "beat" : "lost to"} holding the same stocks`] : null].filter(Boolean);
-    let vx = rx; c.font = FONT(20, 1);
-    verdict.forEach(([won, words], i) => { const t = (i ? "· " : "") + words; text(c, t, vx, 551, won ? UP : DOWN, FONT(20, 1)); vx += c.measureText(t + " ").width; });
-    if (!verdict.length) ctext(c, bt.note ? "Note: " + bt.note : "The server sent no note with this backtest.", rw, rx, 551, "#c9b46a", FONT(18));
-    if (bt.note) text(c, "Press E for the full note and the assumptions", rx, 574, "#c9b46a", FONT(17, 1));
+    let vx = lx; c.font = FONT(26, 1);
+    verdict.forEach(([won, words], i) => { const t = (i ? "· " : "") + words; text(c, t, vx, 548, won ? UP : DOWN, FONT(25, 1)); vx += c.measureText(t + " ").width; });
+    drawCurves(c, bt, rx, 96, rw, 400, 6);
+    const hasEq = curveVals(bt.equal_curve).length > 1, en = str(bt.equal_name) || "Equal weight";
+    fill(c, rx, 520, 26, 6, "#ffd866"); text(c, "Strategy", rx + 34, 530, "#ffd866", FONT(21, 1));
+    fill(c, rx + 160, 520, 26, 6, "#9aa0b5"); ctext(c, bn, 130, rx + 194, 530, "#c9cde0", FONT(21, 1));
+    if (hasEq) { fill(c, rx + 340, 520, 26, 6, "#8a7fd6"); ctext(c, en, rw - 380, rx + 374, 530, "#b3abf0", FONT(21, 1)); }
   } else {
-    const status = { running: ["Backtest running", "The server is still computing it. It appears here when it is ready."], failed: ["Backtest failed", "The server could not compute results for this strategy."] }[room.backtest_status]
+    const status = { running: ["Backtest running", "The server is still computing it."], failed: ["Backtest failed", "The server could not compute results for this strategy."] }[room.backtest_status]
       || ["No backtest yet", "The server has not sent results for this strategy."];
-    fill(c, rx, 116, rw, 250, "#08100d"); c.strokeStyle = "#17362a"; c.lineWidth = 2; c.strokeRect(rx, 116, rw, 250);
-    text(c, status[0], rx + rw / 2, 232, "#ffffff", FONT(38, 1), "center");
-    ctext(c, status[1], rw - 20, rx + rw / 2, 270, DIM, FONT(19), "center");
+    fill(c, rx, 96, rw, 400, "#08100d"); c.strokeStyle = "#17362a"; c.lineWidth = 2; c.strokeRect(rx, 96, rw, 400);
+    text(c, status[0], rx + rw / 2, 290, "#ffffff", FONT(40, 1), "center");
+    ctext(c, status[1], rw - 20, rx + rw / 2, 330, DIM, FONT(21), "center");
   }
-  // footer: a pending switch, and how to change
   fill(c, 0, H - 58, W, 58, "#17362a");
   const next = room.next_strategy, nx = next && (list.find(s => s && s.id === next) || {}).name;
   if (next) ctext(c, `Next: ${nx || next}, ${switchWhen(room, true)}`, W * .66, 24, H - 20, "#ffd866", FONT(24, 1));
-  else text(c, list.length ? `${list.length} strategies to choose from` : "The server has not sent a list of strategies", 24, H - 20, "#b9f5d0", FONT(24));
-  text(c, "Press E: details and change", W - 24, H - 20, "#ffffff", FONT(26, 1), "right");
+  else if (!list.length) text(c, "The server has not sent a list of strategies", 24, H - 20, "#b9f5d0", FONT(24));
+  text(c, "E: rules, numbers, change", W - 24, H - 20, "#ffffff", FONT(26, 1), "right");
 }
 // When a picked strategy starts, in the server's own terms. A server that dates the pick (next_strategy_from)
 // starts it with the first decision on that close or a later one; an older server starts it on the next pass.
@@ -268,22 +250,14 @@ function boardEmpty(c, W, head, why) {
 }
 export function drawRisk(c, W, H, room) {
   const has = Object.prototype.hasOwnProperty.call(room, "risk"), r = room.risk && typeof room.risk === "object" ? room.risk : null;
-  boardFrame(c, W, H, room.color || "#2c3148", `RISK OFFICER · ${str(room.name).toUpperCase()}`, "", "Press E: details");
-  if (!r) return boardEmpty(c, W, has ? "No review yet" : "No risk officer data", has ? "The risk officer reviews this room's targets on its first pass. Nothing has been reviewed yet."
+  boardFrame(c, W, H, room.color || "#2c3148", `RISK · ${str(room.name).toUpperCase()}`, "", "E: details");
+  if (!r) return boardEmpty(c, W, has ? "No review yet" : "No risk officer data", has ? "The risk officer reviews this room's targets on its first pass."
     : "The server did not send a risk officer for this room. It may be running older code.");
-  const [head, color, means] = riskHead(r); let y = 138;
-  text(c, head, 26, y, color, FONT(66, 1)); y += 36; ctext(c, means, W - 52, 26, y, "#c9cde0", FONT(22)); y += 44;
-  c.font = FONT(24); for (const l of wrap(c, r.say || "The risk officer sent no sentence with this review.", W - 52, 4)) { text(c, l, 26, y, "#ffffff"); y += 31; }
-  y += 14;
-  const rows = [["Forecast swing a year, as asked", fracPct(r.forecast_vol)], ["after the risk officer", fracPct(r.forecast_vol_after)],
-    ["Room against its peak", num(r.drawdown) ? (r.drawdown * 100).toFixed(1) + "%" : "n/a"], ["Decision close reviewed", str(r.as_of) || "n/a"]];
-  for (const [k, v] of rows) { if (y > H - 76) break; text(c, k, 26, y, "#6fae8b", FONT(21)); text(c, v, W - 26, y, "#ffffff", FONT(24, 1), "right"); y += 34; }
-  const flags = (Array.isArray(r.flags) ? r.flags : []).filter(Boolean);
-  if (flags.length && y < H - 96) {
-    y += 8; c.font = FONT(21, 1);
-    const ls = wrap(c, `${flags.length === 1 ? "Flag" : flags.length + " flags"}: ${flags[0]}`, W - 52, Math.max(1, Math.floor((H - 62 - y) / 27)));
-    for (const l of ls) { text(c, l, 26, y, "#ffd866"); y += 27; }
-  }
+  const [head, color] = riskHead(r); let y = 196;
+  fitText(c, head, W - 56, 28, y, color, 112, 1); y += 70;
+  c.font = FONT(29); for (const l of wrap(c, r.say || "The risk officer sent no sentence with this review.", W - 56, 6)) { text(c, l, 28, y, "#ffffff"); y += 40; }
+  const flags = (Array.isArray(r.flags) ? r.flags : []).filter(Boolean).length;
+  if (flags) text(c, `${flags} flag${flags === 1 ? "" : "s"} to read: press E`, 28, H - 74, "#ffd866", FONT(25, 1));
 }
 
 // ---- the idea lab's board. The lab belongs to the whole fund, so every room shows the same one ----
@@ -291,26 +265,20 @@ export const LAB = "#8a63d2";
 export const plural = (n, one, many) => `${num(n) ? n.toLocaleString("en-US") : "n/a"} ${n === 1 ? one : many || one + "s"}`;
 export function drawLab(c, W, H, lab, present) {
   const l = lab && typeof lab === "object" ? lab : null, status = l ? str(l.status) : "";
-  boardFrame(c, W, H, LAB, "IDEA LAB", status.toUpperCase(), "Press E: every idea and sleeve");
+  boardFrame(c, W, H, LAB, "IDEA LAB", status.toUpperCase(), "E: all ideas");
   if (!l) return boardEmpty(c, W, "No idea lab data", present ? "The server sent an empty idea lab." : "The server did not send an idea lab. It may be running older code.");
-  let y = 98;
-  ctext(c, `${plural(l.trials, "idea")} tested so far · ${num(l.trials_today) ? l.trials_today : "n/a"} of ${num(l.daily_limit) ? l.daily_limit : "n/a"} today`, W - 52, 26, y, "#b9f5d0", FONT(23)); y += 16;
-  if (status === "off") { y += 24; c.font = FONT(23); for (const s of wrap(c, "The idea lab is switched off on this server, so no new ideas are being tested.", W - 52, 2)) { text(c, s, 26, y, "#ffd866"); y += 30; } }
-  if (l.error) { y += 24; c.font = FONT(21); for (const s of wrap(c, "Last test did not finish: " + l.error, W - 52, 2)) { text(c, s, 26, y, DOWN); y += 27; } }
+  let y = 164;
+  fitText(c, `${plural(l.trials, "idea")} tested`, W - 56, 28, y, "#ffffff", 64, 1); y += 46;
+  text(c, Array.isArray(l.survivors) ? plural(l.survivors.length, "survivor") : "survivors: n/a", 28, y, "#b9f5d0", FONT(30, 1));
+  if (status === "off") { y += 40; ctext(c, "Switched off on this server.", W - 56, 28, y, "#ffd866", FONT(25)); }
+  if (l.error) { y += 40; ctext(c, "Last test did not finish: " + l.error, W - 56, 28, y, DOWN, FONT(23)); }
   const idea = Array.isArray(l.recent) && l.recent[0] && typeof l.recent[0] === "object" ? l.recent[0] : null;
-  y += 34; text(c, "LATEST IDEA", 26, y, "#6fae8b", FONT(20, 1));
-  if (!idea) { y += 40; c.font = FONT(24); for (const s of wrap(c, "No idea has been tested yet, or the server sent none.", W - 52, 2)) { text(c, s, 26, y, "#ffffff"); y += 31; } }
-  else {
-    const v = str(idea.verdict), won = v === "survived", vt = v ? v.toUpperCase() : "NO VERDICT"; c.font = FONT(26, 1);
-    const vw = c.measureText(vt).width + 24; fill(c, W - 26 - vw, y - 26, vw, 36, won ? UP : v === "killed" ? DOWN : DIM); text(c, vt, W - 38, y, "#10121a", FONT(26, 1), "right");
-    y += 44; ctext(c, idea.name || idea.id || "Unnamed idea", W - 52, 26, y, "#ffffff", FONT(34, 1));
-    y += 30; ctext(c, idea.by ? "by " + idea.by : "", W - 52, 26, y, "#b3abf0", FONT(20)); y += 32;
-    c.font = FONT(21); for (const s of wrap(c, idea.summary, W - 52, 3)) { text(c, s, 26, y, "#e8f7ee"); y += 27; }
-    y += 12; text(c, "WHY", 26, y, "#6fae8b", FONT(20, 1)); y += 30;
-    c.font = FONT(21); for (const s of wrap(c, idea.reason || "The server sent no reason.", W - 52, Math.max(1, Math.floor((H - 100 - y) / 27) + 1))) { text(c, s, 26, y, "#e6d9a8"); y += 27; }
-  }
-  const open = (Array.isArray(l.incubator) ? l.incubator : []).filter(s => s && s.status === "open").length;
-  ctext(c, `${plural(Array.isArray(l.survivors) ? l.survivors.length : null, "survivor")} · ${plural(Array.isArray(l.incubator) ? open : null, "paper sleeve")} open`, W - 52, 26, H - 66, "#b9f5d0", FONT(22, 1));
+  y += 64;
+  if (!idea) { ctext(c, "No idea tested yet.", W - 56, 28, y, "#c9cde0", FONT(27)); return; }
+  const v = str(idea.verdict), vt = v ? v.toUpperCase() : "NO VERDICT"; c.font = FONT(26, 1);
+  const vw = c.measureText(vt).width + 24; fill(c, W - 28 - vw, y - 27, vw, 37, v === "survived" ? UP : v === "killed" ? DOWN : DIM); text(c, vt, W - 40, y, "#10121a", FONT(26, 1), "right");
+  ctext(c, idea.name || idea.id || "Unnamed idea", W - 84 - vw, 28, y, "#ffffff", FONT(30, 1)); y += 44;
+  c.font = FONT(24); for (const s of wrap(c, idea.reason || "The server sent no reason.", W - 56, Math.max(1, Math.floor((H - 74 - y) / 32) + 1))) { text(c, s, 28, y, "#e6d9a8"); y += 32; }
 }
 
 // ---- the wall ticker. Returns the natural width of one loop in canvas pixels. ----

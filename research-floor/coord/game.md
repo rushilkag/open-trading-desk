@@ -146,3 +146,20 @@ lab ideas and real Quant and Skeptic lines. I sent nothing to 8061: no punches, 
 
 Not seen with real data: a real risk cut or refusal, a real survivor or sleeve, and a scorecard with scored calls
 (none existed yet on either server).
+
+## Added later: the 3D view simplified (the owner asked for less on screen)
+
+Same data, less of it showing at once. Nothing the server sends was dropped: the long parts moved behind one key.
+
+- **Always on screen:** fund value, P&L, "Paper only", and links to the report and the 2D view. The keys bar, the
+  sparkline, the Claude tag and the room status line are gone. The room's name shows for 4 seconds when you walk in.
+  Hints fade after a few seconds. H brings back the start card as the list of keys (it also says if Claude is on).
+- **Wall boards:** a headline and a few numbers each. Strategy: name, return against the benchmark, the no-risk
+  and equal-hold returns, the verdict and the chart. Risk: cut or no cut and its sentence. Lab: ideas tested,
+  survivors, the latest idea and why it was killed. Rules and the rest are behind E.
+- **E panels:** each opens short. D shows the rest (rules, chart, full backtest table, note, assumptions, every lab
+  idea, sleeves with `lab.note`, scored calls, what Risk and the lab said). D again hides it.
+- Risk, Quant and Skeptic lines still pop up top left, now two at most, for 10 seconds.
+
+Checked on my own floor on 8063 (stopped again) and read-only on 8061: movement, collision, E, D, H, punching,
+missing and null fields, 120 fps, no console errors. Not committed.

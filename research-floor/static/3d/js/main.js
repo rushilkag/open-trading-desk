@@ -144,12 +144,12 @@ function findAim() {
 }
 function showPrompt() {
   if (!aim || UI.isOpen() || !started) return UI.prompt(null, "", false, false);
-  if (aim.kind === "strategy") { const room = state.rooms[aim.ri]; return UI.prompt(`Strategy board · ${D.str(room && room.name)}`, "E  details and change strategy", false, true); }
-  if (aim.kind === "risk") { const room = state.rooms[aim.ri]; return UI.prompt(`Risk officer · ${D.str(room && room.name)}`, "E  what it did and why", false, true); }
-  if (aim.kind === "lab") return UI.prompt("Idea lab", "E  every idea, verdict and paper sleeve", false, true);
-  const s = aim.p.s, who = `${s.name} · ${s.title}` + (s.score_text ? ` · ${s.score_text}` : "");
-  if (aim.kind === "monitor") return UI.prompt(`${s.name}'s screen`, "E  read it", !!s.red, true);
-  UI.prompt(who + (s.red ? " · underperforming" : ""), aim.reach ? "E  screen   ·   F or click  punch" : "E  screen   ·   walk closer to punch", !!s.red, true);
+  if (aim.kind === "strategy") return UI.prompt("Strategy", "E open", false, true);
+  if (aim.kind === "risk") return UI.prompt("Risk officer", "E open", false, true);
+  if (aim.kind === "lab") return UI.prompt("Idea lab", "E open", false, true);
+  const s = aim.p.s;
+  if (aim.kind === "monitor") return UI.prompt(`${s.name}'s screen`, "E read", !!s.red, true);
+  UI.prompt(`${s.name} · ${s.title}` + (s.red ? " · underperforming" : ""), aim.reach ? "E read · click punch" : "E read", !!s.red, true);
 }
 
 // ---- punching and reading ----
@@ -186,11 +186,11 @@ function look(dx, dy) {
   if (UI.isOpen()) return;
   player.yaw -= dx * .0023; player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch - dy * .0023));
 }
-const NO_CAPTURE = "This browser will not capture the mouse here. Drag to look around, click to punch.";
+const NO_CAPTURE = "No mouse capture here: drag to look, click to punch.";
 function lockFailed() {
   const t = performance.now(); if (t - lastLockFail < 300) return; lastLockFail = t;
   if (!everLocked) { refused = true; UI.hint(NO_CAPTURE); }
-  else UI.hint("Click once more to capture the mouse.");
+  else UI.hint("Click once more to look around.");
 }
 function askLock() {
   if (locked || refused) return;
@@ -203,10 +203,13 @@ document.addEventListener("pointerlockerror", lockFailed);
 document.addEventListener("pointerlockchange", () => {
   locked = document.pointerLockElement === canvas;
   if (locked) { everLocked = true; UI.hint(""); setTimeout(() => { if (locked) quietFails = 0; }, 1500); }
-  else { if (UI.isOpen()) UI.closeAll(); keys.clear(); if (started && !refused) UI.hint("Mouse is free. Click the floor to look around again, or drag to look."); }
+  else { if (UI.isOpen()) UI.closeAll(); keys.clear(); if (started && !refused) UI.hint("Click to look around again.", 4000); }
 });
-function start() { if (started) return; started = true; UI.started(true); unlock(); askLock(); }
-document.getElementById("go").onclick = start;
+// The card at the door starts the floor. H brings the same card back as the list of keys, and a click on it goes back in.
+function start() {
+  if (started) { if (UI.isOpen()) UI.closeAll(); askLock(); return; }
+  started = true; UI.started(true); unlock(); askLock();
+}
 document.getElementById("start").addEventListener("click", ev => { if (ev.target.tagName !== "A") start(); });
 canvas.addEventListener("mousedown", ev => {
   if (ev.button !== 0) return; unlock();
@@ -230,10 +233,11 @@ window.addEventListener("keydown", ev => {
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "pageup", "pagedown", "backspace"].includes(k)) ev.preventDefault();
   if (!started) { if (k === "enter" || k === " ") start(); return; }
   if (k === "escape") return UI.closeAll();
-  if (k === "m" && !ev.repeat) { setMute(!isMuted()); return UI.sound(!isMuted()); }
+  if (k === "m" && !ev.repeat) { setMute(!isMuted()); return UI.sound(!isMuted(), true); }
   if (UI.isOpen()) { if (!ev.repeat || k.startsWith("arrow") || k.startsWith("page")) UI.key(k); return; }
-  if (ev.repeat && "efp".includes(k)) return;
+  if (ev.repeat && "efph".includes(k)) return;
   if (k === "e") return interact();
+  if (k === "h") { keys.clear(); return UI.toggleHelp(); }
   if (k === "p") { showPerf = !showPerf; if (!showPerf) UI.perf(""); return; }
   if (k === "f") return punch();
   keys.add(k);
@@ -292,7 +296,11 @@ function frame(now) {
     world.tick(dt, t, state.rooms, doors);
     findAim(); showPrompt(); fx.update(now, camera.position); poseHands(dt);
     const ri = Math.max(0, Math.min(world.nr - 1, Math.floor(player.x / RW))), room = state.rooms[ri];
-    if (frame.ri !== ri || frame.tick !== Math.floor(t)) { frame.ri = ri; frame.tick = Math.floor(t); UI.where(room, room && state.fund && state.fund.rooms && state.fund.rooms[room.id]); }
+    const entered = started && frame.ri !== ri;                       // the room's name shows for a moment when the owner walks into it
+    if (entered || frame.tick !== Math.floor(t)) {
+      if (entered) frame.ri = ri; frame.tick = Math.floor(t);
+      UI.where(room, room && state.fund && state.fund.rooms && state.fund.rooms[room.id], entered);
+    }
     const stale = (now - lastOk) / 1000;
     UI.banner(stale > 3 ? `The server is not answering. Showing the last data, ${Math.round(stale)} seconds old. Still trying…`
       : state.loading ? "Staff are arriving… the server is still loading prices" : state.error ? "The server reported a data error. Prices may be stale." : "", stale <= 3);
@@ -312,6 +320,5 @@ function frame(now) {
   }
 }
 
-UI.sound(!isMuted());
 window.__ff = { player, staff, perf, camera, renderer, get state() { return state; }, get world() { return world; }, get aim() { return aim; }, get locked() { return locked; }, start, punch, interact, UI, get voices() { return voices; } };
 poll(); requestAnimationFrame(frame);
