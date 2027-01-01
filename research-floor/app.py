@@ -1078,7 +1078,7 @@ def sleeve_books(fund: F.Fund, hist: dict) -> dict[str, tuple]:
         view = S.make_view(frames, cfg["tickers"], None, cfg["style"])         # no company figures: a lab idea uses prices only
         closes = {t: float(frames[t]["Close"].iloc[-1]) for t in cfg["tickers"] if t in frames}
         fund.accrue_borrow(rid, view.date, BT.BORROW_PCT, closes)
-        out[rid] = (view, closes, fund.book_at(rid, closes))
+        out[rid] = (view, closes, fund.book_at(rid, closes, view.date))
     return out
 
 
@@ -1370,7 +1370,7 @@ def decide(room: dict, strat: S.Strategy, view: S.View, closes: dict[str, float]
     value the room at the decision closes, then let the strategy set its targets and the risk officer review them.
     `closes` are the closes the view ends on, never a later price. None when the targets were refused: nothing trades."""
     FUND.accrue_borrow(room["id"], view.date, BT.BORROW_PCT, closes)
-    book = FUND.book_at(room["id"], closes)
+    book = FUND.book_at(room["id"], closes, view.date)
     as_of = str(view.date.date())
     try:
         decision = strat.decide(view, book=book)

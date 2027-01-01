@@ -231,8 +231,8 @@ def _rooms_part(r: dict) -> str:
              "no decision yet" if x.get("decision_below_peak_pct") is None else f"{_pct(x.get('decision_below_peak_pct'), True, 1)} on {x.get('decision_as_of')}"]
             for x in _list(r.get("rooms"))]
     out = ["<h2>Rooms: exposure and P&amp;L</h2>",
-           _table(["Room", "Strategy", "Value", "P&L", "Return", "Long", "Short", "Gross exposure", "Cash", "Against its peak, at the latest price",
-                   "Against its peak at its last decision"], rows, right=tuple(range(2, 11))),
+           _table(["Room", "Strategy", "Value", "P&L", "Return", "Long", "Short", "Gross exposure", "Cash", "Against its past-year peak, at the latest price",
+                   "Against its past-year peak at its last decision"], rows, right=tuple(range(2, 11))),
            '<p class="small">The risk officer acts on the last column: the room at the close its last decision was made on. The column before it is '
            "the room now, at the latest price, so the two can differ.</p>"]
     for x in _list(r.get("rooms")):

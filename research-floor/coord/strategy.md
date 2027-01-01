@@ -258,7 +258,7 @@ to draw more. Every string that comes from a saved file or a model is outside te
   "drawdown": -0.1204,          // room value against its peak at the decision close (negative or 0), or null
   "actions": [{"rule": "volatility" | "drawdown", "scale": 0.5, "detail": "One plain sentence."}],   // [] = no cut
   "flags": ["One plain sentence a person should read."],       // may be []
-  "say": "Risk cut the room to 50% of its targets: the room is 12.0% below its peak.",    // always a sentence
+  "say": "Risk cut the room to 50% of its targets: the room is 12.0% below its past-year peak.",    // always a sentence
   "cut": true,                  // true when actions is not empty
   "refused": false,             // true when the targets could not be used at all and the room traded nothing
   "as_of": "2026-12-29"         // the decision close it reviewed
@@ -387,3 +387,6 @@ stocks, and most lose to SPY). Please show them as they are, including `beat_ben
   beside `return_pct` if you have room.
 - Fresh backtest on the final code, 2019-01-02 to 2026-12-30, risk officer on: house +8.1%, momentum +97.2%, trend +129.4%,
   reversion +70.8%, equal +109.6%, against SPY +227.9% and the same stocks held equally +569.6%. README tables updated.
+- The drawdown brake now measures a room against its highest value of the past year, not ever. `fund.rooms[id].peak` keeps its
+  name and now means that, and so do `risk.drawdown` and the report's columns. Fresh results, 2019-01-02 to 2026-12-30: house
+  +10.2%, momentum +109.9%, trend +142.7%, reversion +80.5%, equal +159.6%.

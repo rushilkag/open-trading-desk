@@ -279,7 +279,7 @@ def live_floor(strat, tickers, style, frames, start, cost_bps, borrow_pct):
         last = {t: float(prices[t]["Close"].iloc[-1]) for t in tickers}
         view = S.make_view({t: d.iloc[:-1] for t, d in prices.items()}, tickers, {t: {} for t in tickers}, style)
         book.accrue_borrow("room", view.date, borrow_pct, prior)
-        at = book.book_at("room", prior)
+        at = book.book_at("room", prior, view.date)
         d = strat.decide(view, book=at)                                                          # with the talk, as the floor does it
         made = book.rebalance("room", d.weights, prior, cost_bps=cost_bps)
         assert all(th["weight"] == d.weights[t] for t, th in d.theses.items())

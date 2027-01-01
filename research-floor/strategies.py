@@ -38,8 +38,8 @@ SLOT = 0.15           # six names at this size use the room's whole 90% limit
 DEFAULT = "house"
 LIMITS_RULE = "Limits: at most 18% of the room in one stock and 90% in total. Decided on the last full close."
 RISK_ON = True        # the risk officer reviews every decision. A backtest passes risk=False to decide() to show the result without it
-RISK_RULE = (f"Risk officer: targets are cut if the forecast swing tops {K.TARGET_VOL:.0%} a year or the room is "
-             f"{-K.BRAKES[0][0]:.0%} below its peak.")
+RISK_RULE = (f"Risk officer: targets are cut if forecast swing tops {K.TARGET_VOL:.0%} a year or the room is "
+             f"{-K.BRAKES[0][0]:.0%} below its past-year peak.")
 pct = R.pct
 
 
@@ -95,7 +95,7 @@ class Refused(ValueError):
 def final_weights(view: View, asked: dict[str, float], book: dict | None = None, risk: bool | None = None) -> tuple[dict[str, float], K.Review | None]:
     """A strategy's weights as the book will trade them: through the book's limits, then past the risk officer.
 
-    `book` is {"nav", "peak"}: the room's value at the decision close and its highest such value so far, from
+    `book` is {"nav", "peak"}: the room's value at the decision close and its highest such value of the past year, from
     fund.Fund.book_at(). With None there is no drawdown to brake on and only the volatility rule runs. `risk` False
     skips the risk officer, True runs it, and None leaves it to the RISK_ON switch.
 

@@ -6,7 +6,7 @@ else in the project: a "fill" is a line added to a list in memory.
   room_weights()        turns the house strategy's theses into signed target weights
   apply_limits()        the limits every strategy's target weights go through
   Fund.accrue_borrow()  charges a room for borrowing its shorts, by the calendar day, once per date
-  Fund.book_at()        a room's value at a set of closes and its highest such value so far: what the risk officer is handed
+  Fund.book_at()        a room's value at a set of closes and its highest such value of the past year: what the risk officer is handed
   Fund.rebalance()      moves each name toward its target with paper fills, and charges the trading cost on them
   Fund.mark()           sets the price every position is valued at
   Fund.rebase()         notices that a stock's price series was restated (a split, a dividend) and calls Fund.restate()
@@ -15,7 +15,7 @@ else in the project: a "fill" is a line added to a list in memory.
 One decision, in this order, on the live floor and in a backtest alike. `closes` are the closes the decision is made on:
 
   accrue_borrow(room, date of those closes, yearly rate, closes)    the nights since the last decision are paid for
-  book_at(room, closes)                                             the room's value and peak, for the risk officer
+  book_at(room, closes, date of those closes)                       the room's value and past-year peak, for the risk officer
   rebalance(room, the decided weights, closes, cost_bps=...)        fills at those closes, and the cost of each fill
 
 No hindsight: all three are handed the decision's own closes and use them, never a later mark. So a size, a cost and
@@ -39,6 +39,8 @@ import datetime
 import math
 import threading
 import time
+
+import risk as K
 
 START_AUM = 1_000_000.00
 MAX_GROSS = 0.90         # a room's longs plus shorts, as a share of its NAV
@@ -110,10 +112,11 @@ class Fund:
         cents = int(round(start * 100))
         each, extra = divmod(cents, len(rooms))          # leftover cents go to the first room
         self.start = start
-        # peak: the room's highest value at a decision close (book_at). None until its first decision
+        # peak: the room's highest value at a decision close in the past risk.PEAK_DAYS days (book_at). None until its first decision
+        # highs: the [date, value] pairs that are, or can still become, that peak: dates going up, values going down
         # costs: dollars this room has paid. borrow_through: the last date its shorts are paid up to, None before the first
         self.rooms = {r: {"start": (each + (extra if i == 0 else 0)) / 100, "cash": (each + (extra if i == 0 else 0)) / 100,
-                          "positions": {}, "peak": None, "costs": {"trading": 0.0, "borrow": 0.0}, "borrow_through": None}
+                          "positions": {}, "peak": None, "highs": [], "costs": {"trading": 0.0, "borrow": 0.0}, "borrow_through": None}
                       for i, r in enumerate(rooms)}
         self.marks: dict[str, float] = {}
         self.prev: dict[str, float] = {}
@@ -162,7 +165,12 @@ class Fund:
         """A saved room's peak, costs and borrow date, read leniently: each is missing in older files."""
         peak, paid, through = _number(saved.get("peak")), saved.get("costs"), _day(saved.get("borrow_through"))
         paid = paid if isinstance(paid, dict) else {}
-        return {"peak": peak if peak and peak > 0 else None,
+        highs = saved.get("highs") if isinstance(saved.get("highs"), list) else []
+        highs = [(_day(x[0]), _number(x[1])) for x in highs if isinstance(x, (list, tuple)) and len(x) == 2]
+        highs = [[d.isoformat(), v] for d, v in highs if d and v and v > 0]
+        if any(a[0] >= b[0] or a[1] <= b[1] for a, b in zip(highs, highs[1:])):
+            highs = []                                       # not a list this file wrote: start again from the saved peak
+        return {"peak": peak if peak and peak > 0 else None, "highs": highs,
                 "costs": {k: round(max(0.0, _number(paid.get(k)) or 0.0), 2) for k in ("trading", "borrow")},
                 "borrow_through": through.isoformat() if through else None}
 
@@ -289,16 +297,32 @@ class Fund:
         book = self.rooms[room]
         return book["cash"] + sum(p["qty"] * prices.get(t, self.marks.get(t, p["avg"])) for t, p in book["positions"].items())
 
-    def book_at(self, room: str, prices: dict[str, float]) -> dict:
-        """{"nav", "peak"}: the room's value at the closes a decision is made on, and its highest such value so far.
+    def book_at(self, room: str, prices: dict[str, float], day) -> dict:
+        """{"nav", "peak"}: the room's value at the closes a decision is made on, and its highest such value of the past year.
+
+        `day` is the date of those closes. A value more than risk.PEAK_DAYS calendar days older than it no longer counts.
 
         This is what the risk officer's drawdown brake is handed (Strategy.decide(view, book=...)). Call it once per
         decision with the decision's own closes, after accrue_borrow() and before rebalance(). It is the only place the
-        peak moves, so the peak never holds a price from after a decision. A room with no peak yet starts one here.
+        peak moves, so the peak never holds a price from after a decision. A room with no peak yet starts one here. A
+        peak saved before its date was kept is counted from the first decision after loading.
         """
         with self.lock:
             book, nav = self.rooms[room], self.value_at(room, prices)
-            book["peak"] = nav if book["peak"] is None else max(book["peak"], nav)
+            now = _day(day)
+            if now is None:
+                raise ValueError(f"book_at needs the date of the closes, not {day!r}")
+            highs, today = book["highs"], now.isoformat()
+            if not highs and book["peak"] is not None:
+                highs.append([today, book["peak"]])
+            while highs and highs[-1][1] <= nav:             # a lower, older value can never be the peak again
+                highs.pop()
+            if not highs or highs[-1][0] < today:            # a later pass on the same close keeps that close's highest value
+                highs.append([today, nav])
+            oldest = (now - datetime.timedelta(days=K.PEAK_DAYS)).isoformat()
+            while len(highs) > 1 and highs[0][0] < oldest:
+                highs.pop(0)
+            book["peak"] = max(highs[0][1], nav)
             return {"nav": nav, "peak": book["peak"]}
 
     def accrue_borrow(self, room: str, day, annual_pct: float, prices: dict[str, float] | None = None) -> float:

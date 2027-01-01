@@ -70,7 +70,8 @@ ASSUMPTIONS = [
     "A result that exactly ties SPY or the equal-weight line is said to have matched it, not beaten it.",
     "The Sharpe ratio is yearly return over yearly swing, with no risk-free rate taken off.",
     f"The risk officer is on, as on the live floor: targets are cut when the room's forecast swing is over {K.TARGET_VOL:.0%} a year, or the "
-    f"room is {' or '.join(f'{-level:.0%}' for level, _ in K.BRAKES)} below its peak. Its limits were fixed before any of these runs. "
+    f"room is {' or '.join(f'{-level:.0%}' for level, _ in K.BRAKES)} below its peak of the past year. Its limits were fixed up front, except that the peak first had no time limit: "
+    f"the one-year limit was adopted on {TRAIN[0][:4]}-{TRAIN[1][:4]}, after the later results had been seen, so they are not a clean test of it. "
     "Each result also shows the same run without it.",
 ]
 
@@ -151,7 +152,7 @@ def simulate(strats: list[S.Strategy], tickers: list[str], style: str, frames: d
             book.mark(px)
             if borrow_pct:                                 # borrow for the nights since the last close, on the shorts carried into this one
                 run.borrow += book.accrue_borrow("room", day, borrow_pct, px)
-            at.append(book.book_at("room", px))
+            at.append(book.book_at("room", px, day))
             run.nav.append(at[-1]["nav"])
             run.dates.append(day)
         j = i - lag

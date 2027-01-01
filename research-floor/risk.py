@@ -4,7 +4,7 @@ A strategy says what share of the room each stock should be. Before anything tra
 may scale every target down by one number between 0 and 1:
 
   the volatility rule   the room's forecast yearly swing is over TARGET_VOL: scale down until it is TARGET_VOL
-  the drawdown brake    the room's value is well below its own peak: cut exposure by the factor in BRAKES
+  the drawdown brake    the room's value is well below its own peak of the past year: cut exposure by the factor in BRAKES
 
   review()   the weights after both rules, with the forecast, each cut and its reason, and flags for a person to read
   RULES      the rules in plain English, for the room's rules board
@@ -16,7 +16,8 @@ is arithmetic on the view it is handed, so the live floor and the backtests get 
 
 No hindsight: the only prices it reads are in the view, which ends at the decision close. The days it reads are the
 benchmark's last VOL_DAYS + 1 days, so a row dated after the benchmark's last day is never looked at, in any stock.
-`nav` and `peak` are the room's value at that same close and the highest such value up to then. Nothing later can reach it.
+`nav` and `peak` are the room's value at that same close and the highest such value of the PEAK_DAYS days up to then
+(fund.Fund.book_at keeps it). Nothing later can reach it.
 
 Bad input. A target that is not a finite number stops the review with a ValueError: there is no smaller version of it
 to hand back, and passing it on would put it in the book. Messy prices and room values do not stop the room: of a
@@ -28,8 +29,12 @@ Hand review() the strategy's own targets, once. Its answer is rounded to 4 place
 sit a hair (about a hundredth of a percentage point) over the limit. A cut too small to move any weight at 4 places
 is not reported as a cut.
 
-The four numbers below are standard round numbers, written down before any backtest was run with them. They are not
-to be adjusted after seeing results.
+The numbers below are standard round numbers, written down before any backtest was run with them, and are not to be
+adjusted after seeing results. There is one exception, stated here so nobody has to find it. The peak was first the
+highest value ever, which could hold a room at half size for years: too small to climb back, so never released. That
+was noticed in the 2019-2026 results. The one replacement tried was PEAK_DAYS, and it was adopted on 2006-2018 alone,
+under a rule set before that run: keep it if the average Sharpe ratio of the five strategies is no worse (it was 0.62
+against 0.53). So results from 2019 onward are no longer a clean test of this one rule.
 """
 from __future__ import annotations
 
@@ -52,6 +57,9 @@ VOL_DAYS = 60
 # Room value this far below its peak: exposure is multiplied by this. Why these: 10% down is the usual line for a
 # "correction" and 20% for a "bear market". Half the size at the first, a quarter at the second.
 BRAKES = [(-0.10, 0.5), (-0.20, 0.25)]
+# How far back the peak looks, in calendar days. Why a year: the usual "52-week high". An older high is let go, so a
+# room that has been cut for a long time gets its full size back. See the note at the top for how this was chosen.
+PEAK_DAYS = 365
 # A one-day move bigger than this in a held stock is flagged for a person to look at. A flag, never a change. Why 25%:
 # a large company almost never moves that far in a day, so it is usually a split, bad data or real news.
 GAP = 0.25
@@ -64,7 +72,7 @@ RULES: list[str] = [
     "Risk can only shrink a target. It never adds a position, grows one or turns a long into a short.",
     f"It forecasts the room's yearly swing from the last {VOL_DAYS} daily moves of the stocks it is about to hold.",
     f"A forecast above {TARGET_VOL:.0%} a year: every target is scaled down until the forecast is {TARGET_VOL:.0%}.",
-    "Room value " + " ".join(f"{-level:.0%} below its peak: targets cut to {factor:.0%}." for level, factor in BRAKES),
+    f"Room {-BRAKES[0][0]:.0%} below its past-year peak: targets cut to {BRAKES[0][1]:.0%}. " + " ".join(f"{-a:.0%} below: cut to {b:.0%}." for a, b in BRAKES[1:]),
     "When both apply they multiply. A stock too new to measure counts as the room's most volatile stock.",
     f"A held stock that moved more than {GAP:.0%} in a day is flagged for a person to check. The flag changes nothing.",
 ]
@@ -187,7 +195,7 @@ def _gap_flags(days: pd.DatetimeIndex, closes: dict[str, np.ndarray]) -> list[st
 
 # ---- the two rules ----------------------------------------------------------------------------------
 def _drawdown(nav: float | None, peak: float | None) -> float | None:
-    """How far the room is below its peak, as nav / peak - 1. None when either is missing or is not a usable number."""
+    """How far the room is below the peak it is handed, as nav / peak - 1. None when either is missing or is not a usable number."""
     now, top = _number(nav), _number(peak)
     return None if now is None or top is None or top <= 0 else now / top - 1
 
@@ -213,8 +221,8 @@ def review(weights: dict[str, float], view: View, nav: float | None = None, peak
     """Check a strategy's target weights and return them the same or smaller.
 
     `weights` are the strategy's own targets. Raises ValueError if one of them is not a finite number. `view` must
-    already end at the decision close. `nav` is the room's value at that close and `peak` the highest such value seen so
-    far. Leave either out (None) and the drawdown brake is skipped. Give both and one is not a usable number (not finite,
+    already end at the decision close. `nav` is the room's value at that close and `peak` the highest such value of the
+    past year. Leave either out (None) and the drawdown brake is skipped. Give both and one is not a usable number (not finite,
     or a peak that is not above zero): the brake is skipped and a flag says so.
     """
     before = _targets(weights)
@@ -241,7 +249,7 @@ def review(weights: dict[str, float], view: View, nav: float | None = None, peak
         scale *= s
     brake = _brake(dd)
     if brake:
-        actions.append({"rule": "drawdown", "scale": brake[1], "detail": f"The room is {-dd * 100:.1f}% below its peak, which reaches the "
+        actions.append({"rule": "drawdown", "scale": brake[1], "detail": f"The room is {-dd * 100:.1f}% below its past-year peak, which reaches the "
                         f"{-brake[0]:.0%} line, so every target is cut to {brake[1]:.0%} of its size."})
         scale *= brake[1]
     new = [t for t in held if t not in moves]
@@ -274,7 +282,7 @@ def say(review: Review) -> str:
         if a["rule"] == "volatility":
             why.append(f"forecast swing {_swing(review.forecast_vol)} a year against a {TARGET_VOL:.0%} limit")
         elif a["rule"] == "drawdown":
-            why.append(f"the room is {-review.drawdown * 100:.1f}% below its peak")
+            why.append(f"the room is {-review.drawdown * 100:.1f}% below its past-year peak")
     if why:
         lead = f"Risk cut the room to {_share(review.scale)} of its targets: {' and '.join(why)}."
     elif not any(review.before.values()):

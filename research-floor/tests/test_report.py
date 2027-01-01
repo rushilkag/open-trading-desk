@@ -29,7 +29,7 @@ def room(rid="tech", name="Tech", **kw):
     return {"id": rid, "name": name, "strategy": {"id": "house", "name": "House rules"}, "people": people, "record": {},
             "risk": {"scale": 0.5, "forecast_vol": 0.31, "forecast_vol_after": 0.155, "drawdown": -0.12, "cut": True, "refused": False, "as_of": "2026-12-29",
                      "say": "Risk cut every target to 50% of its size.", "flags": ["Too little price history for AMD."],
-                     "actions": [{"rule": "drawdown", "scale": 0.5, "detail": "The room is 12.0% below its peak, so every target is cut to 50% of its size."}]},
+                     "actions": [{"rule": "drawdown", "scale": 0.5, "detail": "The room is 12.0% below its past-year peak, so every target is cut to 50% of its size."}]},
             **kw}
 
 
@@ -110,7 +110,7 @@ def test_the_report_is_built_from_plain_inputs_and_changes_none_of_them():
     assert abs(tech["below_peak_pct"] - (tech["value"] / 340_000.0 - 1) * 100) < 0.01 and tech["peak"] == 340_000.0
     assert rep["risk"] == [{"room": "Tech", "say": "Risk cut every target to 50% of its size.", "cut": True, "scale": 0.5, "forecast_vol": 0.31,
                             "drawdown": -0.12, "as_of": "2026-12-29", "flags": ["Too little price history for AMD."],
-                            "actions": ["The room is 12.0% below its peak, so every target is cut to 50% of its size."]}]
+                            "actions": ["The room is 12.0% below its past-year peak, so every target is cut to 50% of its size."]}]
     assert [p["role"] for p in rep["people"]] == ["md", "tape", "book", "long", "short"] and rep["people"][0]["name"] == "Nora"
     assert rep["claude"] == {**SPEND, "live": True} and rep["as_of"] == "2026-12-30" and rep["decided_on"] == "2026-12-29" and rep["made_at"] == 1798700000.0
     source = (Path(REPORT.__file__)).read_text()
@@ -218,8 +218,8 @@ def test_the_page_names_which_moment_each_drawdown_is_from_and_what_a_hit_rate_i
     assert tech["decision_below_peak_pct"] == -12.0 and tech["decision_as_of"] == "2026-12-29"   # what the risk officer acted on
     assert tech["decision_below_peak_pct"] == round(rep["risk"][0]["drawdown"] * 100, 2) != tech["below_peak_pct"]
     page = REPORT.html(rep)
-    assert "Against its peak, at the latest price" in page and "Against its peak at its last decision" in page and "-12.0% on 2026-12-29" in page
-    assert ">Against its peak<" not in page and "The risk officer acts on the last column" in page
+    assert "Against its past-year peak, at the latest price" in page and "Against its past-year peak at its last decision" in page and "-12.0% on 2026-12-29" in page
+    assert ">Against its past-year peak<" not in page and "The risk officer acts on the last column" in page
     quiet = REPORT.build(fund=fund(), rooms=[room(risk=None)], track=track(), lab=lab(), trials=[], spend=SPEND, assumptions=[], market=MARKET,
                          made_at=1.0, claude_live=False)
     assert quiet["rooms"][0]["decision_below_peak_pct"] is None and "no decision yet" in REPORT.html(quiet)

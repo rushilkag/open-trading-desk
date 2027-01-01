@@ -43,7 +43,7 @@ def rough(days: int = 520, seed: int = 11, start: str = "2021-01-04") -> dict:
     return out
 
 
-DOWN = {"nav": 85.0, "peak": 100.0}                               # a room 15% below its peak: past the first brake line
+DOWN = {"nav": 85.0, "peak": 100.0}                               # a room 15% below its past-year peak: past the first brake line
 
 
 def test_menu_has_the_default_and_at_least_three_more():
@@ -164,7 +164,7 @@ def test_house_strategy_is_the_original_rules():
 # ---- the risk officer: every weight goes strategy -> the book's limits -> risk, and the talk is about what is left ----
 def test_the_risk_line_on_the_board_states_the_limits_risk_really_uses():
     assert S.RISK_ON is True and S.book_rules() == [S.LIMITS_RULE, S.RISK_RULE]
-    assert "20% a year" in S.RISK_RULE and "10% below its peak" in S.RISK_RULE and (K.TARGET_VOL, K.BRAKES[0][0]) == (0.20, -0.10)
+    assert "20% a year" in S.RISK_RULE and "10% below its past-year peak" in S.RISK_RULE and (K.TARGET_VOL, K.BRAKES[0][0]) == (0.20, -0.10)
     assert S.RISK_RULE.startswith("Risk officer: targets are cut") and len(S.RISK_RULE) <= 110
 
 

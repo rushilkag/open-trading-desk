@@ -202,19 +202,52 @@ def test_short_borrow_is_charged_per_calendar_day_and_only_once_per_date():
     assert g.rooms["banks"]["borrow_through"] == "2027-01-05" and g.rooms["banks"]["costs"]["borrow"] == 5.47         # a refused call changes nothing
 
 
-def test_a_rooms_peak_only_moves_at_a_decision_and_never_falls():
+def test_a_rooms_peak_only_moves_at_a_decision_and_a_fall_leaves_it():
     f = Fund(ROOMS)
     assert f.rooms["tech"]["peak"] is None and f.snapshot()["rooms"]["tech"]["peak"] == 333_333.34        # no decision yet: its value stands in
-    assert cents(f.book_at("tech", {})) == {"nav": 333_333.34, "peak": 333_333.34}
+    assert cents(f.book_at("tech", {}, "2026-12-30")) == {"nav": 333_333.34, "peak": 333_333.34}
     f.fill("tech", "A", 1000, 100.0)
-    assert cents(f.book_at("tech", {"A": 110.0})) == {"nav": 343_333.34, "peak": 343_333.34}              # a new high
-    assert cents(f.book_at("tech", {"A": 70.0})) == {"nav": 303_333.34, "peak": 343_333.34}               # a fall leaves the peak
+    assert cents(f.book_at("tech", {"A": 110.0}, "2026-12-30")) == {"nav": 343_333.34, "peak": 343_333.34}              # a new high
+    assert cents(f.book_at("tech", {"A": 70.0}, "2026-12-30")) == {"nav": 303_333.34, "peak": 343_333.34}               # a fall leaves the peak
     f.mark({"A": 500.0})                                                                                  # a later price is not a decision
     assert round(f.rooms["tech"]["peak"], 2) == 343_333.34 and f.snapshot()["rooms"]["tech"]["peak"] == 343_333.34
-    assert cents(f.book_at("tech", {"A": 70.0})) == {"nav": 303_333.34, "peak": 343_333.34}
+    assert cents(f.book_at("tech", {"A": 70.0}, "2026-12-30")) == {"nav": 303_333.34, "peak": 343_333.34}
     assert f.rooms["banks"]["peak"] is None                                                               # each room has its own
     g = Fund.from_dict(json.loads(json.dumps(f.to_dict())), ROOMS)
-    assert g.rooms["tech"]["peak"] == f.rooms["tech"]["peak"] and g.book_at("tech", {"A": 70.0}) == f.book_at("tech", {"A": 70.0})
+    assert g.rooms["tech"]["peak"] == f.rooms["tech"]["peak"] and g.book_at("tech", {"A": 70.0}, "2026-12-30") == f.book_at("tech", {"A": 70.0}, "2026-12-30")
+
+
+def test_a_peak_is_let_go_after_a_year_so_a_cut_room_can_recover():
+    f = Fund(ROOMS)
+    f.fill("tech", "A", 1000, 100.0)
+    at = lambda day, price: round(f.book_at("tech", {"A": price}, day)["peak"] - 233_333.34)             # cash left: the rest is 1,000 shares
+    assert at("2025-01-02", 200.0) == 200_000 and at("2025-06-02", 120.0) == 200_000 and at("2025-07-01", 150.0) == 200_000
+    assert at("2026-01-02", 110.0) == 200_000                                                             # 365 days later it still counts
+    assert at("2026-01-03", 110.0) == 150_000                                                             # a day more and it does not
+    assert at("2026-01-03", 105.0) == 150_000 and at("2026-01-05", 130.0) == 150_000
+    g = Fund.from_dict(json.loads(json.dumps(f.to_dict())), ROOMS)                                       # the dates survive a restart
+    assert g.rooms["tech"]["highs"] == f.rooms["tech"]["highs"] and cents(g.book_at("tech", {"A": 90.0}, "2026-07-02"))["peak"] == 363_333.34
+    # the same answer as looking back over every value, whatever the prices do
+    import random
+    r, h, seen, day = random.Random(3), Fund(ROOMS), [], datetime.date(2024, 1, 1)
+    h.fill("tech", "A", 1000, 100.0)
+    for _ in range(900):
+        day += datetime.timedelta(days=r.choice([0, 1, 1, 3]))
+        b = h.book_at("tech", {"A": r.uniform(50, 150)}, day)
+        seen.append((day, b["nav"]))
+        assert b["peak"] == max(v for d, v in seen if (day - d).days <= 365)
+    assert "date" in refused(h.book_at, "tech", {"A": 1.0}, "someday")
+
+
+def test_a_peak_saved_before_its_date_was_kept_still_counts_for_a_year():
+    old = json.loads(json.dumps(Fund(ROOMS).to_dict()))
+    old["rooms"]["tech"]["peak"] = 400_000.0
+    del old["rooms"]["tech"]["highs"]
+    for highs in (None, "junk", [[1, 2, 3]], [["2026-01-02", 5.0], ["2026-01-01", 9.0]]):                 # missing or unreadable: never fatal
+        old["rooms"]["tech"]["highs"] = highs
+        f = Fund.from_dict(json.loads(json.dumps(old)), ROOMS)
+        assert f.book_at("tech", {}, "2027-01-04")["peak"] == 400_000.0 and f.book_at("tech", {}, "2028-01-04")["peak"] == 400_000.0
+        assert cents(f.book_at("tech", {}, "2028-01-05"))["peak"] == 333_333.34
 
 
 def test_no_hindsight_the_peak_the_fee_and_the_cost_never_use_a_later_price():
@@ -226,7 +259,7 @@ def test_no_hindsight_the_peak_the_fee_and_the_cost_never_use_a_later_price():
         f.accrue_borrow("tech", "2026-12-28", 2.0, decided_on)
         f.mark(later)                                                                                     # the latest close arrives
         fee = f.accrue_borrow("tech", "2026-12-29", 2.0, decided_on)
-        book = f.book_at("tech", decided_on)
+        book = f.book_at("tech", decided_on, "2026-12-30")
         fills = f.rebalance("tech", {"A": 0.18, "B": -0.05}, decided_on, cost_bps=5.0)
         results.append((fee, book, [(x["ticker"], x["qty"], x["price"], x["cost"]) for x in fills], f.rooms["tech"]["cash"],
                         dict(f.rooms["tech"]["costs"]), f.rooms["tech"]["peak"], f.snapshot()["rooms"]["tech"]["nav"]))
@@ -244,7 +277,7 @@ def test_an_old_saved_book_still_loads_with_no_costs_no_borrow_date_and_no_drawd
         assert snap["rooms"][r]["peak"] == snap["rooms"][r]["nav"]                                        # peak = what the room is worth now
     for prices in ({"AAPL": 150.0}, {"AAPL": 200.0}, {"AAPL": 260.0}):                                    # whatever the first decision's closes are,
         g = Fund.from_dict(json.loads(json.dumps(OLD_BOOK)), ROOMS)                                       # the old book starts with no drawdown
-        book = g.book_at("tech", prices)
+        book = g.book_at("tech", prices, "2026-12-30")
         assert book["nav"] == book["peak"] and round(book["nav"], 2) == 314_333.34 + 100 * prices["AAPL"]
     assert f.accrue_borrow("banks", "2026-12-30", 0.5) == 0.0 and f.accrue_borrow("banks", "2026-12-31", 0.5) == 0.14     # 200 short at 50
     damaged = json.loads(json.dumps(OLD_BOOK))                                                            # new fields that cannot be read are

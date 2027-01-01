@@ -147,11 +147,11 @@ All three rooms together, $1,000,000 split three ways:
 
 | Strategy | Return | Without the risk officer | SPY | Same stocks, equal weight | Worst drop | Sharpe | Trades | If traded one day late |
 |---|---|---|---|---|---|---|---|---|
-| House rules (price-only) | +8.1% | +25.6% | +227.9% | +569.6% | -11.5% | 0.22 | 11,831 | +18.8% |
-| 6-1 momentum | +97.2% | +141.2% | +227.9% | +569.6% | -14.4% | 1.07 | 7,662 | +102.6% |
-| 200-day trend | +129.4% | +231.8% | +227.9% | +569.6% | -10.4% | 1.11 | 13,593 | +146.7% |
-| 10-day reversal | +70.8% | +102.7% | +227.9% | +569.6% | -13.1% | 0.89 | 10,782 | +65.7% |
-| Equal-weight hold | +109.6% | +455.0% | +227.9% | +569.6% | -16.8% | 0.88 | 15,314 | +140.1% |
+| House rules (price-only) | +10.2% | +25.6% | +227.9% | +569.6% | -12.4% | 0.23 | 12,660 | +19.7% |
+| 6-1 momentum | +109.9% | +141.2% | +227.9% | +569.6% | -14.4% | 1.13 | 7,876 | +117.1% |
+| 200-day trend | +142.7% | +231.8% | +227.9% | +569.6% | -10.7% | 1.15 | 14,109 | +172.7% |
+| 10-day reversal | +80.5% | +102.7% | +227.9% | +569.6% | -13.1% | 0.95 | 11,108 | +80.1% |
+| Equal-weight hold | +159.6% | +455.0% | +227.9% | +569.6% | -16.8% | 1.05 | 18,052 | +184.7% |
 
 For scale: SPY's own worst drop in the period was -33.7% and its Sharpe ratio 0.87. The equal-weight comparison's were -41.6% and 1.04. Without the risk officer the five worst drops were -12.5%, -18.2%, -15.9%, -18.2%, -38.5%, and the five Sharpe ratios 0.42, 1.12, 1.20, 0.91, 1.03.
 
@@ -159,22 +159,23 @@ By room (return, then worst drop):
 
 | Strategy | Tech | Oil & Gas | Banks |
 |---|---|---|---|
-| House rules (price-only) | +49.3%, -15.1% | -17.5%, -22.5% | -7.6%, -17.9% |
-| 6-1 momentum | +216.9%, -16.9% | +23.2%, -22.2% | +51.3%, -14.5% |
-| 200-day trend | +308.8%, -16.2% | +36.6%, -21.7% | +42.7%, -17.3% |
-| 10-day reversal | +147.2%, -19.6% | +25.1%, -21.2% | +39.9%, -15.6% |
-| Equal-weight hold | +288.0%, -21.5% | -6.8%, -28.0% | +47.7%, -22.9% |
+| House rules (price-only) | +49.3%, -16.9% | -16.8%, -29.1% | -2.0%, -18.1% |
+| 6-1 momentum | +242.8%, -16.9% | +34.6%, -21.6% | +52.2%, -14.5% |
+| 200-day trend | +348.9%, -16.4% | +39.5%, -26.8% | +39.7%, -21.5% |
+| 10-day reversal | +158.7%, -19.6% | +42.4%, -21.2% | +40.5%, -20.2% |
+| Equal-weight hold | +363.5%, -21.5% | +39.8%, -29.9% | +75.6%, -24.3% |
 | *Same stocks, equal weight, no costs* | *+1,301.1%* | *+148.6%* | *+259.1%* |
 | *SPY* | *+227.9%* | *+227.9%* | *+227.9%* |
 
-**These numbers are not stable to the last digit, and some are not stable to the first.** Four earlier runs on one afternoon, same code, gave two answers: 200-day trend returned +123.9% in two runs and +129.2% in the other two (Tech alone: +292.0% or +307.9%). The reversal moved between +70.0% and +70.5%, equal-weight hold between +109.3% and +108.7%, the house rules between +8.1% and +7.1%. The runs without the risk officer agreed to the cent every time. The cause was found by adding noise of one part in a million to the same prices, which reproduces the jump exactly: Yahoo's adjusted closes differ by that much from one download to the next, and the drawdown brake is a line. A room that is 9.9999% below its peak trades at full size and one at 10.0001% trades at half, and everything after that day differs. Read the risk-officer column as "about this much", not as a measurement.
+**These numbers are not stable to the last digit, and some are not stable to the first.** Four runs on one afternoon, same code (from before the brake looked back only a year), gave two answers: 200-day trend returned +123.9% in two runs and +129.2% in the other two (Tech alone: +292.0% or +307.9%). The reversal moved between +70.0% and +70.5%, equal-weight hold between +109.3% and +108.7%, the house rules between +8.1% and +7.1%. The runs without the risk officer agreed to the cent every time. The cause was found by adding noise of one part in a million to the same prices, which reproduces the jump exactly: Yahoo's adjusted closes differ by that much from one download to the next, and the drawdown brake is a line. A room that is 9.9999% below its peak trades at full size and one at 10.0001% trades at half, and everything after that day differs. Read the risk-officer column as "about this much", not as a measurement.
 
 ### How to read that
 
 - **Nothing here beat simply holding the same stocks.** Every strategy, in every room, returned less than the equal-weight comparison.
-- **With the risk officer on, no strategy beat SPY for the fund as a whole.** The best, 200-day trend, returned +129.4% against +227.9%. Only in Tech did anything beat SPY (200-day trend and equal-weight hold). In Oil & Gas and Banks every strategy lost to SPY, and two lost money.
-- **The risk officer cost return in every strategy.** It took 200-day trend from +231.8% to +129.4% and equal-weight hold from +455.0% to +109.6%. What it bought was a smaller worst drop every time (-38.5% became -16.8% for equal-weight hold, -15.9% became -10.4% for the trend). The Sharpe ratio is a little lower with it in all five, so on this period it did not pay for itself by that measure. Its four limits were fixed before these runs and are not being tuned now that the result is known. There is no setting that turns it off: the live floor always runs with it.
-- **The default lost badly.** In its price-only form the house rules returned +8.1% against +227.9% for SPY, and lost money in Oil & Gas and Banks.
+- **With the risk officer on, no strategy beat SPY for the fund as a whole.** The best, equal-weight hold, returned +159.6% against +227.9%. Single rooms that beat SPY: 6-1 momentum, 200-day trend, Equal-weight hold in Tech. Nothing did in Oil & Gas or Banks.
+- **The risk officer cost return in every strategy.** It took 200-day trend from +231.8% to +142.7% and equal-weight hold from +455.0% to +159.6%. What it bought was a smaller worst drop every time (-38.5% became -16.8% for equal-weight hold, -15.9% became -10.7% for the trend). Measured by Sharpe ratio it is close to even: better in 3 of 5 strategies. There is no setting that turns it off: the live floor always runs with it.
+- **The drawdown brake was changed once, after these years had been seen.** It first measured a room against its highest value ever, and a room cut in half could stay cut for years. It now looks back one year. The change was adopted on 2006 to 2018 alone, under a rule set before that run (average Sharpe ratio of the five strategies no worse: it went from 0.53 to 0.62). But the problem was noticed in the 2019 to 2026 results, so those years are not a clean test of it. Before the change they read: house +8.1%, momentum +97.2%, trend +129.4%, reversal +70.8%, equal-weight hold +109.6%.
+- **The default lost badly.** In its price-only form the house rules returned +10.2% against +227.9% for SPY, and lost money in Oil & Gas and Banks.
 - **The 18 stocks were picked by hand in 2026, knowing how they had done.** Tech holds NVDA, AAPL and META. Anything that owns those names over this period looks clever. This flatters every number above, the comparisons included, and no backtest of this list can remove it.
 - **The default cannot be fully backtested.** Its value score uses P/E and revenue growth from Yahoo, and Yahoo only gives today's values. Using today's figures on past dates would be hindsight, so the backtest leaves them out and tests the rest. The live default is therefore not the strategy in the table.
 - **Trades counts every paper fill.** Most are small daily trims that bring a holding back to its target size, which is why even "hold" shows thousands. The idea lab's `trades` check does not count trims (see [The idea lab](#the-idea-lab)).
@@ -199,7 +200,7 @@ The book's rules are in `fund.py`, the strategies in `strategies.py` and the bac
 What one pass of a room does, in this order:
 
 1. The room pays for the nights its shorts were borrowed since its last decision.
-2. The room is valued at the decision close, and its highest such value so far is its peak.
+2. The room is valued at the decision close, and its highest such value of the past year is its peak.
 3. The strategy sets its targets from prices up to that close. The risk officer may shrink them.
 4. The calls are written in the scorecards.
 5. The people talk. Nothing they say can change step 3.
@@ -226,13 +227,14 @@ The live floor charges what the backtests charge, from the same two numbers in `
 | Rule | What it does | Why that number |
 |---|---|---|
 | Volatility | If the room's forecast yearly swing is over 20%, every target is scaled down until it is 20%. The forecast uses the last 60 trading days | The US market itself swings about 15 to 20% a year. A room may be that rough and no rougher |
-| Drawdown brake | Room 10% below its peak: every target is halved. 20% below: cut to a quarter | 10% is the usual line for a correction, 20% for a bear market |
+| Drawdown brake | Room 10% below its highest value of the past year: every target is halved. 20% below: cut to a quarter | 10% is the usual line for a correction, 20% for a bear market |
 
 - It is not a person. There is no sixteenth desk. When it cuts a room, one line from **Risk · Risk officer** appears in the feed for that pass, and the MD's monitor shows it until the next pass. When it has no objection, only the monitor says so.
 - The traders fill to the cut targets. A test checks the fills match them.
 - If a strategy's targets are not usable numbers, the room trades nothing that pass and the feed says why.
 - It reads only the prices the strategy saw and the room's value at the decision close, so it has no hindsight either.
-- The four numbers were written down before any backtest ran with them, and are not to be tuned afterwards. The backtests run with the officer on and report the same run without it beside it.
+- The numbers were written down before any backtest ran with them, and are not to be tuned afterwards. The one exception, how far back the brake's peak looks, is explained under [How to read that](#how-to-read-that). The backtests run with the officer on and report the same run without it beside it.
+- Ideas the lab judged before that change keep their verdicts.
 
 ## Scorecards and memory
 
@@ -407,11 +409,11 @@ A rough estimate, not a measurement: a fresh round of all three rooms is about 1
 .venv/bin/python -m pytest tests
 ```
 
-252 tests, no network, and nothing is written to `data/`. The whole run takes about two and a half minutes, most of it in `test_lab.py` and `test_backtest.py`. Each file also runs on its own without pytest, for example `.venv/bin/python tests/test_fund.py`.
+254 tests, no network, and nothing is written to `data/`. The whole run takes about two and a half minutes, most of it in `test_lab.py` and `test_backtest.py`. Each file also runs on its own without pytest, for example `.venv/bin/python tests/test_fund.py`.
 
 | File | Tests | Covers |
 |---|---|---|
-| `tests/test_fund.py` | 19 | The paper book, saving it, the limits on any weights, trade sizes that ignore later prices, trading costs and short borrow charged once, and a room's value and peak at a decision close, and a restated price series changing the shares and never the value |
+| `tests/test_fund.py` | 21 | The paper book, saving it, the limits on any weights, trade sizes that ignore later prices, trading costs and short borrow charged once, and a room's value and peak at a decision close, and a restated price series changing the shares and never the value |
 | `tests/test_strategies.py` | 14 | Known answers for each rule, limits, no hindsight in what a strategy sees, monthly momentum, that what the desks say matches the weight after the risk officer, and targets that are not numbers being refused |
 | `tests/test_backtest.py` | 19 | No hindsight (a different future changes nothing in the past), trading and borrow costs, limits on every day, choosing settings without the later period, the same run with and without the risk officer, the live floor's steps and a backtest giving the same book to the cent, the saved report's shape, a download never ending on a day in progress, an exact tie worded as matched, and trims not counted as changes in what is held |
 | `tests/test_risk.py` | 21 | The risk officer only ever shrinks, both rules at their fixed numbers, no hindsight, big one-day moves flagged, and messy prices or room values never stopping a review |

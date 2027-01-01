@@ -61,7 +61,7 @@ def test_the_limits_are_the_round_numbers_written_down():
     board = " ".join(K.RULES)
     assert all(isinstance(r, str) and 10 < len(r) <= 110 for r in K.RULES) and 3 <= len(K.RULES) <= 6
     assert "60 daily moves" in board and "above 20% a year" in board and "more than 25% in a day" in board
-    assert "10% below its peak: targets cut to 50%. 20% below its peak: targets cut to 25%." in board
+    assert "10% below its past-year peak: targets cut to 50%. 20% below: cut to 25%." in board and K.PEAK_DAYS == 365
     assert "only shrink" in board and "never adds a position" in board
 
 
@@ -118,8 +118,8 @@ def test_a_room_below_its_peak_has_its_exposure_braked():
         assert [a["rule"] for a in r.actions] == ([] if factor == 1.0 else ["drawdown"])
     r = K.review(w, v, nav=87.7, peak=100.0)
     assert r.actions == [{"rule": "drawdown", "scale": 0.5,
-                          "detail": "The room is 12.3% below its peak, which reaches the 10% line, so every target is cut to 50% of its size."}]
-    assert K.say(r) == "Risk cut the room to 50% of its targets: the room is 12.3% below its peak."
+                          "detail": "The room is 12.3% below its past-year peak, which reaches the 10% line, so every target is cut to 50% of its size."}]
+    assert K.say(r) == "Risk cut the room to 50% of its targets: the room is 12.3% below its past-year peak."
     for nav, peak in ((None, 100.0), (50.0, None), (None, None), (50.0, 0.0), (50.0, float("nan"))):       # nothing to measure against
         r = K.review(w, v, nav=nav, peak=peak)
         assert r.drawdown is None and r.scale == 1.0 and r.weights == w and r.actions == []
@@ -136,7 +136,7 @@ def test_the_two_rules_multiply():
         assert abs(r.scale - alone.scale * factor) < 1e-12 and r.weights == {t: round(0.18 * alone.scale * factor, 4) for t in w}
         assert r.forecast_vol == alone.forecast_vol and abs(r.forecast_vol_after - 0.20 * factor) < 1e-3
     assert K.say(K.review(w, v, nav=85.0, peak=100.0)) == ("Risk cut the room to 35% of its targets: forecast swing 28.8% a year "
-                                                           "against a 20% limit and the room is 15.0% below its peak.")
+                                                           "against a 20% limit and the room is 15.0% below its past-year peak.")
 
 
 def test_risk_never_raises_a_weight_flips_a_sign_or_opens_a_position():
@@ -268,7 +268,7 @@ def test_with_too_little_history_risk_skips_the_forecast_and_says_so():
     assert r.forecast_vol is None and r.flags == [K.NO_FORECAST] and r.weights == r.before
     braked = K.review(w, view_at(fr), nav=75.0, peak=100.0)             # the brake needs no forecast, so it still applies
     assert braked.scale == 0.25 and braked.weights == {t: 0.0375 for t in TECH} and braked.flags == [K.NO_FORECAST]
-    assert K.say(braked) == "Risk cut the room to 25% of its targets: the room is 25.0% below its peak. It left 1 note for a person to check."
+    assert K.say(braked) == "Risk cut the room to 25% of its targets: the room is 25.0% below its past-year peak. It left 1 note for a person to check."
 
 
 def test_a_big_one_day_move_is_flagged_and_changes_nothing():
@@ -386,7 +386,7 @@ def test_what_risk_says_uses_only_numbers_from_the_review():
             assert set(re.findall(r"\d+(?:\.\d+)?%?", text)) <= allowed, text
             assert text.count(". ") <= 1 and text.endswith("."), text
             assert text.startswith("Risk cut the room to") == (r.scale < 1.0) and text.startswith("Risk has no objection") == (r.scale == 1.0)
-            assert ("against a 20% limit" in text) == (r.forecast_vol > K.TARGET_VOL) and ("below its peak" in text) == (nav in (87.0, 61.0))
+            assert ("against a 20% limit" in text) == (r.forecast_vol > K.TARGET_VOL) and ("below its past-year peak" in text) == (nav in (87.0, 61.0))
             seen.add(tuple(a["rule"] for a in r.actions))
     assert seen == {(), ("volatility",), ("drawdown",), ("volatility", "drawdown")}
 
