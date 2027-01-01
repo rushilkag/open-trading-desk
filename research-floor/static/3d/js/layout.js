@@ -19,6 +19,7 @@ export const PIT_RECT = [94, 572, 306, 676];
 export const COUNTER = [346, WALL, 390, 86];
 export const PLANTS = [[18, 90], [18, 566], [382, 566]];
 export const WHITEBOARD_X = [116, 284], STRATEGY_X = [120, 280];
+export const RISK_X = [14, 110], LAB_X = [290, 386];   // on the front wall, either side of the strategy board
 export const LIGHTS = [[110, 218], [290, 218], [110, 358], [290, 358], [200, 486], [200, 626]];
 export const SPEED = { exit: 175, pit: 165, walk: 92 };   // px per second, as in floor.js
 

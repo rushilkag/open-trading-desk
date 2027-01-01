@@ -34,6 +34,9 @@ const fx = new Fx(scene), staff = new Staff(scene, fx);
 const player = { x: 200, y: 600, yaw: 0, pitch: -.04, vx: 0, vy: 0, step: 0, moving: false, stride: 0 };
 const keys = new Set(), sig = {};
 let state = null, world = null, boxes = [], serverNow = 0, lastOk = 0, everOk = false, lastFill = null, aim = null, shakeUntil = 0, swingAt = -9;
+// The risk officer and the idea lab speak in the feed but have no desk. The feed only holds about a minute, so
+// their lines are kept here while the page is open (newest first) and each new one is shown on screen.
+const VOICES = ["Risk", "Quant", "Skeptic"], heard = new Set(); let voices = [], firstFeed = true;
 let locked = false, everLocked = false, refused = false, lastLockFail = 0, quietFails = 0, drag = null, showPerf = false, started = false;
 const perf = { fps: 60, work: 0, frames: 0, since: performance.now(), calls: 0, tris: 0, dpr: Math.min(2, window.devicePixelRatio || 1), slow: 0 };
 
@@ -61,8 +64,10 @@ function refresh() {
     once(`sign${ri}`, [room.name, room.color, room.phase, book && book.pnl], () => { D.drawSign(R.sign.c, 768, 200, room, book); R.sign.dirty(); });
     const mine = fills.filter(f => f && f.room === room.id);
     once(`pit${ri}`, [room.name, room.phase, room.current, room.tickers, stances, room.targets, mine.slice(-2)], () => { D.drawPit(R.pit.c, 928, 200, room, mine); R.pit.dirty(); });
-    once(`strat${ri}`, [room.name, room.color, room.style, room.strategy, room.strategies, room.next_strategy, room.backtest, room.backtest_status], () => { D.drawStrategy(R.strat.c, 1512, 640, room); R.strat.dirty(); });
+    once(`strat${ri}`, [room.name, room.color, room.style, room.strategy, room.strategies, room.next_strategy, room.next_strategy_from, room.backtest, room.backtest_status], () => { D.drawStrategy(R.strat.c, 1512, 640, room); R.strat.dirty(); });
+    once(`risk${ri}`, [room.name, room.color, "risk" in room, room.risk], () => { D.drawRisk(R.risk.c, 846, 600, room); R.risk.dirty(); });
   });
+  once("lab", ["lab" in state, state.lab], () => { D.drawLab(world.lab.c, 846, 600, state.lab, "lab" in state); world.lab.dirty(); });
   once("tape", state.tape, () => world.ticker.set(state.tape));
   const d = new Date();
   once("clock", [d.getHours(), d.getMinutes()], () => world.rooms.forEach(R => { D.drawClock(R.clock.c, 96, d); R.clock.dirty(); }));
@@ -82,7 +87,14 @@ function onState(s) {
     sfx.fill(i * .16);
   });
   lastFill = newest;
-  refresh(); UI.hud(s); UI.setState(s);
+  for (const f of Array.isArray(s.feed) ? s.feed : []) {
+    if (!f || !VOICES.includes(f.who) || typeof f.text !== "string") continue;
+    const k = `${f.t}|${f.who}|${f.text}`; if (heard.has(k)) continue;
+    heard.add(k); voices.unshift(f);
+    if (!firstFeed || serverNow - f.t < 20) { UI.voice(f); if (started) sfx.pick(); }           // lines already old when the page opened are kept, not announced
+  }
+  firstFeed = false; if (voices.length > 30) voices.length = 30;
+  refresh(); UI.hud(s); UI.setState(s, voices);
 }
 async function poll() {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 5000);
@@ -125,14 +137,16 @@ function findAim() {
     const t = rayBox(o, d, tg.min, tg.max);
     if (t == null || t >= best) continue;
     if (tg.kind === "monitor") { const p = staff.at(tg.ri, tg.k); if (p && p.s) { best = t; aim = { kind: "monitor", p, dist: t }; } }
-    else { best = t; aim = { kind: "strategy", ri: tg.ri, dist: t }; }
+    else { best = t; aim = { kind: tg.kind, ri: tg.ri, dist: t }; }               // a board on the front wall: strategy, risk or lab
   }
-  if ((!aim || aim.kind === "strategy") && soft && (!aim || soft.dist < aim.dist)) aim = soft;
+  if ((!aim || !aim.p) && soft && (!aim || soft.dist < aim.dist)) aim = soft;
   if (aim && aim.p) aim.reach = Math.hypot(aim.p.wx - o[0], aim.p.wz - o[2]) <= REACH;
 }
 function showPrompt() {
   if (!aim || UI.isOpen() || !started) return UI.prompt(null, "", false, false);
   if (aim.kind === "strategy") { const room = state.rooms[aim.ri]; return UI.prompt(`Strategy board · ${D.str(room && room.name)}`, "E  details and change strategy", false, true); }
+  if (aim.kind === "risk") { const room = state.rooms[aim.ri]; return UI.prompt(`Risk officer · ${D.str(room && room.name)}`, "E  what it did and why", false, true); }
+  if (aim.kind === "lab") return UI.prompt("Idea lab", "E  every idea, verdict and paper sleeve", false, true);
   const s = aim.p.s, who = `${s.name} · ${s.title}` + (s.score_text ? ` · ${s.score_text}` : "");
   if (aim.kind === "monitor") return UI.prompt(`${s.name}'s screen`, "E  read it", !!s.red, true);
   UI.prompt(who + (s.red ? " · underperforming" : ""), aim.reach ? "E  screen   ·   F or click  punch" : "E  screen   ·   walk closer to punch", !!s.red, true);
@@ -164,7 +178,7 @@ function interact() {
   if (UI.isOpen()) return UI.closeAll();
   if (!aim) return;
   keys.clear();
-  if (aim.kind === "strategy") UI.openStrategy(aim.ri); else UI.openScreen(aim.p.id);
+  if (aim.kind === "strategy") UI.openStrategy(aim.ri); else if (aim.kind === "risk" || aim.kind === "lab") UI.openInfo(aim.kind, aim.ri); else UI.openScreen(aim.p.id);
 }
 
 // ---- input ----
@@ -217,10 +231,9 @@ window.addEventListener("keydown", ev => {
   if (!started) { if (k === "enter" || k === " ") start(); return; }
   if (k === "escape") return UI.closeAll();
   if (k === "m" && !ev.repeat) { setMute(!isMuted()); return UI.sound(!isMuted()); }
-  if (UI.stratOpen()) { if (!ev.repeat || k.startsWith("arrow") || k.startsWith("page")) UI.key(k); return; }
+  if (UI.isOpen()) { if (!ev.repeat || k.startsWith("arrow") || k.startsWith("page")) UI.key(k); return; }
   if (ev.repeat && "efp".includes(k)) return;
   if (k === "e") return interact();
-  if (UI.screenOpen()) return;
   if (k === "p") { showPerf = !showPerf; if (!showPerf) UI.perf(""); return; }
   if (k === "f") return punch();
   keys.add(k);
@@ -300,5 +313,5 @@ function frame(now) {
 }
 
 UI.sound(!isMuted());
-window.__ff = { player, staff, perf, camera, renderer, get state() { return state; }, get world() { return world; }, get aim() { return aim; }, get locked() { return locked; }, start, punch, interact, UI };
+window.__ff = { player, staff, perf, camera, renderer, get state() { return state; }, get world() { return world; }, get aim() { return aim; }, get locked() { return locked; }, start, punch, interact, UI, get voices() { return voices; } };
 poll(); requestAnimationFrame(frame);

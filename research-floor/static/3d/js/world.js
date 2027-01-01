@@ -58,6 +58,7 @@ export function buildWorld(scene, renderer, rooms) {
   const shell = new Boxes(), solid = new Boxes(), glow = new Boxes(), flat = new Boxes(), glass = new Boxes(), frost = new Boxes();
   const lit = new THREE.MeshLambertMaterial({ vertexColors: true });
   const out = { nr, rooms: [], targets: [], doors: [], lights: {} };
+  out.lab = canvasTex(846, 600);
 
   // ---- floor ----
   const fk = 2, floorTex = canvasTex(Wp * fk, (FRONT + 4 - WALL) * fk);
@@ -94,7 +95,7 @@ export function buildWorld(scene, renderer, rooms) {
     // ---- front wall ----
     shell.px(ox, FRONT, ox + RW, FRONT + 8, 0, CEIL, front); shell.px(ox, FRONT - .8, ox + RW, FRONT, 0, .14, "#0e1018");
     shell.px(ox, FRONT - .5, ox + RW, FRONT, 2.92, 2.97, "#0e1018");
-    for (let x = 40; x < RW; x += 40) if (x < L.STRATEGY_X[0] - 4 || x > L.STRATEGY_X[1] + 4) shell.px(ox + x - .5, FRONT - .3, ox + x + .5, FRONT, .14, 2.92, mix(front, "#000000", .22));
+    for (let x = 40; x < RW; x += 40) if (![L.RISK_X, L.STRATEGY_X, L.LAB_X].some(([a, b]) => x > a - 4 && x < b + 4)) shell.px(ox + x - .5, FRONT - .3, ox + x + .5, FRONT, .14, 2.92, mix(front, "#000000", .22));
 
     // ---- whiteboard, with a tray of three markers ----
     const [wb0, wb1] = L.WHITEBOARD_X;
@@ -188,6 +189,13 @@ export function buildWorld(scene, renderer, rooms) {
     R.strat = canvasTex(1512, 640);
     plane(scene, R.strat.tex, (s1 - s0 - 2) * S, 2.0, (ox + 200) * S, 1.6, (FRONT - 3.3) * S, Math.PI);
     out.targets.push({ kind: "strategy", ri, min: [(ox + s0) * S, .5, (FRONT - 6) * S], max: [(ox + s1) * S, 2.7, FRONT * S] });
+    // ---- beside it: the risk officer's board for this room, and the idea lab's board (the same in every room) ----
+    R.risk = canvasTex(846, 600);
+    for (const [kind, [b0, b1], tex, trim] of [["risk", L.RISK_X, R.risk.tex, "#d9584a"], ["lab", L.LAB_X, out.lab.tex, D.LAB]]) {
+      solid.px(ox + b0 - 2, FRONT - 3.2, ox + b1 + 2, FRONT, .5, 2.7, "#0e1018"); solid.px(ox + b0 - 3, FRONT - 3.8, ox + b1 + 3, FRONT, .44, .5, trim);
+      plane(scene, tex, (b1 - b0 - 2) * S, 2.0, (ox + (b0 + b1) / 2) * S, 1.6, (FRONT - 3.3) * S, Math.PI);
+      out.targets.push({ kind, ri, min: [(ox + b0) * S, .5, (FRONT - 6) * S], max: [(ox + b1) * S, 2.7, FRONT * S] });
+    }
 
     // ---- ceiling lights, and one soft light in the room's colour ----
     for (const [lx, lz] of L.LIGHTS) { glow.px(ox + lx - 24, lz - 13, ox + lx + 24, lz + 13, CEIL - .05, CEIL, "#fff1cf"); shell.px(ox + lx - 26, lz - 15, ox + lx + 26, lz + 15, CEIL - .03, CEIL, "#0e1018"); }

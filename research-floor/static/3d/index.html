@@ -19,9 +19,11 @@
   <canvas id="eq" width="200" height="40" title="Fund value since the book was opened"></canvas>
   <span class="paper">Paper only</span>
   <span class="tag" id="mode"></span>
-  <a class="tag link" id="to2d" href="/">2D view</a>
+  <a class="tag link" id="toReport" href="/report" target="_blank" rel="noopener" title="The fund's one-page daily report, in a new tab">Daily report</a>
+  <a class="tag link" id="to2d" href="/2d">2D view</a>
 </header>
 <div id="where"></div>
+<div id="voices"></div>
 <div id="banner" hidden></div>
 <div id="hint" hidden></div>
 <div id="perf" hidden></div>
@@ -33,11 +35,17 @@
   <canvas id="scChart" width="500" height="110"></canvas>
   <ul id="scLines"></ul>
   <table id="scRows"></table>
+  <div id="scCard" class="pbody"></div>
 </section>
 
 <section id="strat" class="panel wide" hidden>
   <div class="bar"><span id="stTitle"></span><button id="stClose" type="button">Esc</button></div>
-  <div id="stBody"></div>
+  <div id="stBody" class="pbody"></div>
+</section>
+
+<section id="info" class="panel wide" hidden>
+  <div class="bar"><span id="inTitle"></span><button id="inClose" type="button">Esc</button></div>
+  <div id="inBody" class="pbody"></div>
 </section>
 
 <div id="start">
@@ -47,13 +55,13 @@
     <table>
       <tr><td><b>WASD</b> / arrows</td><td>Walk. Hold <b>Shift</b> to run</td></tr>
       <tr><td><b>Mouse</b></td><td>Look around</td></tr>
-      <tr><td><b>E</b></td><td>Read the screen of the person you look at, or open a strategy board</td></tr>
+      <tr><td><b>E</b></td><td>Read the screen of the person you look at, or a board on the front wall: strategy, risk officer, idea lab</td></tr>
       <tr><td><b>F</b> or click</td><td>Punch. A red marker means that desk is underperforming</td></tr>
       <tr><td><b>M</b> · <b>Esc</b></td><td>Sound on or off · close a panel or free the mouse</td></tr>
     </table>
     <button id="go" type="button">Click to walk in</button>
     <div id="status">Connecting to the floor…</div>
-    <div class="fine">Paper only. No broker, no exchange keys, no real orders. <a href="/">Open the 2D view</a></div>
+    <div class="fine">Paper only. No broker, no exchange keys, no real orders. <a href="/2d">Open the 2D view</a> · <a href="/report" target="_blank" rel="noopener">Daily report</a></div>
   </div>
 </div>
 <script type="module" src="js/main.js"></script>
