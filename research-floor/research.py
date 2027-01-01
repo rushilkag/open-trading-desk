@@ -38,11 +38,25 @@ def load_prices() -> dict[str, pd.DataFrame]:
     return out
 
 
+def clean_info(raw) -> dict:
+    """The company figures the floor uses, out of whatever Yahoo sent. A figure is kept only as a finite number and a
+    name only as text: Yahoo sometimes sends "Infinity", NaN or a word where a number belongs, and one of those in a
+    comparison would break a room's pass. Missing and unusable ones are simply left out."""
+    out = {}
+    for k in INFO_KEYS if isinstance(raw, dict) else ():
+        x = raw.get(k)
+        if k == "shortName":
+            if isinstance(x, str) and x.strip():
+                out[k] = x.strip()[:80]
+        elif isinstance(x, (int, float)) and not isinstance(x, bool) and np.isfinite(x):
+            out[k] = float(x) if isinstance(x, float) else x
+    return out
+
+
 def load_info(ticker: str) -> dict:
-    """Company figures from Yahoo. Missing ones are simply left out."""
+    """Company figures from Yahoo (clean_info). Missing ones are simply left out."""
     try:
-        i = yf.Ticker(ticker).info
-        return {k: i.get(k) for k in INFO_KEYS if i.get(k) is not None}
+        return clean_info(yf.Ticker(ticker).info)
     except Exception:
         return {}
 

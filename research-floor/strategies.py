@@ -4,13 +4,22 @@ Every strategy has one job: look at prices up to a close and say what share of t
 
   make_view()         cuts the history a strategy is allowed to see: rows up to the decision close, nothing later
   Strategy.weights()  signed target weight per stock (+ long, - short, 0 none), before the book's limits
-  Strategy.decide()   the weights after fund.apply_limits(), plus what each desk says and shows about them
+  final_weights()     those weights through fund.apply_limits() and then past the risk officer (risk.review)
+  Strategy.decide()   the final weights, the risk officer's review, and what each desk says and shows about them
   STRATEGIES          the ones the owner can pick from. DEFAULT is the floor's original rules
+
+A weight goes strategy -> the book's limits -> the risk officer, and only then is anything said about it. Every size
+a desk mentions is the final one, so the talk cannot describe a position the book does not trade. The risk officer
+can only shrink a target: a stock the strategy left at zero stays at zero.
+
+No hindsight: decide() is handed a view that ends at the decision close, and `book`, the room's value at that same
+close and its highest such value so far (fund.Fund.book_at). Nothing later can reach a weight or a word.
 
 Nothing here trades, and nothing here calls a model. fund.py does the paper fills and enforces the limits again.
 
 The `settings` of each strategy were chosen on 2006-2018 only, by `python backtest.py --select`, from the short
-list in its `grid`. Results are reported on 2019 onward, which had no say in the choice.
+list in its `grid`. Results are reported on 2019 onward, which had no say in the choice. They were chosen before the
+risk officer existed and have not been changed since. `--select` now runs with it on and marks where its pick differs.
 """
 from __future__ import annotations
 
@@ -21,13 +30,22 @@ import pandas as pd
 
 import fund as F
 import research as R
+import risk as K
 
 LOOKBACK = 400        # rows of history a strategy is handed, live and in backtests alike
 MIN_ROWS = 280        # a stock needs this many closes before a strategy will touch it (a year, plus a month to skip)
 SLOT = 0.15           # six names at this size use the room's whole 90% limit
 DEFAULT = "house"
 LIMITS_RULE = "Limits: at most 18% of the room in one stock and 90% in total. Decided on the last full close."
+RISK_ON = True        # the risk officer reviews every decision. A backtest passes risk=False to decide() to show the result without it
+RISK_RULE = (f"Risk officer: targets are cut if the forecast swing tops {K.TARGET_VOL:.0%} a year or the room is "
+             f"{-K.BRAKES[0][0]:.0%} below its peak.")
 pct = R.pct
+
+
+def book_rules() -> list[str]:
+    """The lines every strategy's rules end with: the book's limits, then the risk officer while it is switched on."""
+    return [LIMITS_RULE, RISK_RULE] if RISK_ON else [LIMITS_RULE]
 
 
 @dataclass
@@ -58,8 +76,57 @@ def make_view(frames: dict[str, pd.DataFrame], tickers: list[str], info: dict | 
 
 @dataclass
 class Decision:
-    weights: dict[str, float]                            # after the book's limits
+    weights: dict[str, float]                            # final: after the book's limits and the risk officer
     theses: dict[str, dict] = field(default_factory=dict)  # per stock: the call, and what each desk says and shows
+    risk: K.Review | None = None                         # what the risk officer did and why. None when it is switched off
+
+
+def _is_number(x) -> bool:
+    try:
+        return bool(np.isfinite(float(x)))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+class Refused(ValueError):
+    """A strategy's targets could not be reviewed. Whoever asked keeps what the room holds and does not trade."""
+
+
+def final_weights(view: View, asked: dict[str, float], book: dict | None = None, risk: bool | None = None) -> tuple[dict[str, float], K.Review | None]:
+    """A strategy's weights as the book will trade them: through the book's limits, then past the risk officer.
+
+    `book` is {"nav", "peak"}: the room's value at the decision close and its highest such value so far, from
+    fund.Fund.book_at(). With None there is no drawdown to brake on and only the volatility rule runs. `risk` False
+    skips the risk officer, True runs it, and None leaves it to the RISK_ON switch.
+
+    Raises Refused when a target is not a finite number: the limits would turn it into a full position.
+    """
+    bad = sorted(str(t) for t, x in asked.items() if not _is_number(x))
+    if bad:
+        raise Refused(f"The strategy's target for {', '.join(bad)} is not a number, so the room does not trade.")
+    w = F.apply_limits({**{t: 0.0 for t in view.tickers}, **asked})
+    if not (RISK_ON if risk is None else risk):
+        return w, None
+    try:
+        review = K.review(w, view, (book or {}).get("nav"), (book or {}).get("peak"))
+    except ValueError as e:
+        raise Refused(str(e)) from e
+    return review.weights, review
+
+
+def note_cuts(theses: dict[str, dict], review: K.Review | None) -> dict[str, dict]:
+    """Add to each thesis what the strategy asked for before risk, and where risk cut it, have the MD's desk say so."""
+    for t, th in theses.items():
+        w = th.get("weight", 0.0)
+        asked = review.before.get(t, w) if review else w
+        th["weight_before_risk"] = asked
+        md = th.get("desk", {}).get("md")
+        if md and asked != w:
+            cut = f"The strategy asked for {abs(asked) * 100:.1f}% and the risk officer cut it to {abs(w) * 100:.1f}%."
+            md["say"] = f"{md['say']} {cut}"
+            md["lines"] = md["lines"] + [cut]
+            md["rows"] = md["rows"] + [["Before risk", f"{asked * 100:+.1f}% of the room"]]
+    return theses
 
 
 class Strategy:
@@ -84,18 +151,20 @@ class Strategy:
     def explain(self, view: View, weights: dict[str, float]) -> dict[str, dict]:
         raise NotImplementedError
 
-    def decide(self, view: View, explain: bool = True) -> Decision:
-        w = F.apply_limits({**{t: 0.0 for t in view.tickers}, **self.weights(view)})
-        return Decision(w, self.explain(view, w) if explain else {})
+    def decide(self, view: View, explain: bool = True, book: dict | None = None, risk: bool | None = None) -> Decision:
+        """The room's final weights at this view's close, and the talk about them. See final_weights() for `book` and `risk`."""
+        w, review = final_weights(view, self.weights(view), book, risk)
+        return Decision(w, note_cuts(self.explain(view, w), review) if explain else {}, review)
 
     def describe(self) -> dict:
         return {"id": self.id, "name": self.name, "summary": self.summary, "rules": self.rules()}
 
 
 def _desk(th: dict, tape: dict, book: dict, md_say: str, md_rows: list) -> dict:
-    """What the three kinds of desk say and put on screen for one stock. app.py shows it and never rewrites a number."""
+    """What the three kinds of desk say and put on screen for one stock. app.py shows it and never rewrites a number.
+    `stand` is where the book desk's numbers leave it against the tape desk: agree, differ, flag (a risk warning) or clear."""
     return {"tape": {"say": tape["say"], "lines": tape["points"], "rows": tape["rows"]},
-            "book": {"say": book["say"], "lines": book["points"], "rows": book["rows"]},
+            "book": {"say": book["say"], "lines": book["points"], "rows": book["rows"], "stand": book["stand"]},
             "md": {"say": md_say, "lines": [th["headline"], f"Wrong if: {th['wrong_if']}", f"Risk: {th['risk']}"], "rows": md_rows}}
 
 
@@ -114,7 +183,7 @@ class House(Strategy):
                 "The call is 55% trend and 45% value, cut back when the stock is volatile.",
                 "A score of +0.22 or more is LONG, -0.22 or less is SHORT, anything between is WATCH with no position.",
                 "Size is 4% of the room plus 2.5% per conviction point (1 to 5), tilted by the room's style.",
-                LIMITS_RULE]
+                *book_rules()]
 
     def _theses(self, view: View) -> dict[str, dict]:
         m = {t: R.metrics(view.frames[t], view.frames[view.bench]) for t in view.tickers}
@@ -127,22 +196,23 @@ class House(Strategy):
     def weights(self, view: View) -> dict[str, float]:
         return F.room_weights(self._theses(view), view.style)
 
-    def decide(self, view: View, explain: bool = True) -> Decision:
+    def decide(self, view: View, explain: bool = True, book: dict | None = None, risk: bool | None = None) -> Decision:
         theses = self._theses(view)
-        w = F.apply_limits({**{t: 0.0 for t in view.tickers}, **F.room_weights(theses, view.style)})
+        w, review = final_weights(view, F.room_weights(theses, view.style), book, risk)
         if not explain:
-            return Decision(w)
+            return Decision(w, risk=review)
         for t, th in theses.items():
             tr, va, ri = th["notes"]["trend"], th["notes"]["value"], th["notes"]["risk"]
             tape = {**tr, "rows": [["Trend score", f"{tr['score']:+.2f}"]]}
             book = {"say": f"{va['say']}. Risk is {ri['level']}.", "points": va["points"] + ri["points"],
-                    "rows": [["Value score", f"{va['score']:+.2f}"], ["Risk", ri["level"]]]}
+                    "rows": [["Value score", f"{va['score']:+.2f}"], ["Risk", ri["level"]]],
+                    "stand": "agree" if (tr["score"] > 0) == (va["score"] > 0) else "differ"}
             head = th["headline"].split(": ", 1)[-1]
             th.update(weight=w[t], strategy=self.id)
             th["desk"] = _desk(th, tape, book, f"{th['stance']} {t}, conviction {th['conviction']}/5. {head[:1].upper() + head[1:]}.",
                                [["Call", th["stance"]], ["Conviction", f"{th['conviction']}/5"], ["Score", f"{th['score']:+.2f}"],
                                 ["Target", f"{w[t] * 100:+.1f}% of the room"]])
-        return Decision(w, theses)
+        return Decision(w, note_cuts(theses, review), review)
 
 
 # ---- rule strategies: prices only -------------------------------------------------------------------
@@ -173,7 +243,8 @@ class RuleStrategy(Strategy):
             tape = {"role": "trend", "score": round(float(r["score"]), 2), "say": r["say"], "points": r["points"], "rows": r["rows"]}
             book = {"role": "value", "score": 0.0, "say": f"{risk['say']}. The rule sets the size, so this is a check and not a vote.",
                     "points": risk["points"] + [f"{self.name} does not use valuation or company figures"],
-                    "rows": [["Risk", risk["level"]], ["Volatility", pct(m["vol"], False)]]}
+                    "rows": [["Risk", risk["level"]], ["Volatility", pct(m["vol"], False)]],
+                    "stand": "flag" if risk["level"] == "high" else "clear"}
             th = {"ticker": t, "name": name, "stance": stance, "score": round(float(r["score"]), 2),
                   "conviction": int(min(5, max(1, round(abs(w) / F.MAX_NAME * 5)))), "headline": f"{name}: {r['headline']}",
                   "for": r["points"][:2] if r["score"] > 0 else [], "wrong_if": r["wrong_if"], "risk": risk["level"],
@@ -195,7 +266,7 @@ def _ends(ranked: list[str], n: int = 2) -> int:
 
 class Momentum(RuleStrategy):
     id = "momentum"
-    settings = {"months": 6, "short": False}          # chosen on 2006-2018: Sharpe 0.52, against 0.51 for 12 months
+    settings = {"months": 6, "short": False}          # chosen on 2006-2018: Sharpe 0.52, against 0.51 for 12 months (0.62 and 0.53 with risk on)
     grid = [{"months": m, "short": s} for m in (6, 12) for s in (False, True)]
     activity = {"tape": ("pulling a year of {t} closes", "ranking {t} on momentum"), "book": ("pulling {t} risk numbers", "checking {t} risk"),
                 "md": "reading the momentum ranking", "board": "placing {t} in the ranking"}
@@ -215,7 +286,7 @@ class Momentum(RuleStrategy):
                 "Buy the top two at 18% of the room each.",
                 "Short the bottom two at 18% each." if self.s["short"] else "Hold nothing else. There are no shorts.",
                 "Keep those positions until the next month-end ranking.",
-                LIMITS_RULE]
+                *book_rules()]
 
     def signals(self, view: View) -> dict[str, float]:
         month, out = view.date.replace(day=1).normalize(), {}
@@ -255,7 +326,7 @@ class Momentum(RuleStrategy):
 
 class Trend(RuleStrategy):
     id = "trend"
-    settings = {"window": 200, "short": False}        # chosen on 2006-2018: Sharpe 0.87
+    settings = {"window": 200, "short": False}        # chosen on 2006-2018: Sharpe 0.87 (0.86 with risk on, against 0.84 for 50 days)
     grid = [{"window": n, "short": s} for n in (50, 100, 200) for s in (False, True)]
     activity = {"tape": ("pulling the {t} tape", "checking {t} against its average"), "book": ("pulling {t} risk numbers", "checking {t} risk"),
                 "md": "reading the trend sheet", "board": "checking which side of the line {t} is on"}
@@ -275,7 +346,7 @@ class Trend(RuleStrategy):
                 "Above the average: hold it at 15% of the room.",
                 "Below the average: short it at 15% of the room." if self.s["short"] else "Below the average: sell it and hold cash.",
                 "Each stock is judged on its own, so the room can be anywhere from all cash to fully invested.",
-                LIMITS_RULE]
+                *book_rules()]
 
     def signals(self, view: View) -> dict[str, float]:
         n = self.s["window"]
@@ -289,7 +360,7 @@ class Trend(RuleStrategy):
         ma, side = m["price"] / (1 + x), "above" if x > 0 else "below"
         return {"score": np.tanh(x / 0.10), "say": f"{t} closed {pct(abs(x), False)} {side} its {n}-day average.",
                 "points": [f"Close {m['price']:,.2f} against a {n}-day average of {ma:,.2f}, {pct(x)}",
-                           f"Above the average the room holds 15%. Below it the room {'is short 15%' if self.s['short'] else 'holds cash'}",
+                           f"The rule asks for 15% above the average and {'a 15% short' if self.s['short'] else 'cash'} below it",
                            f"3-month return {pct(m['ret_3m'])}"],
                 "rows": [[f"Against {n}-day average", pct(x)], [f"{n}-day average", f"${ma:,.2f}"]],
                 "headline": f"{pct(abs(x), False)} {side} its {n}-day average",
@@ -298,7 +369,9 @@ class Trend(RuleStrategy):
 
 class Reversion(RuleStrategy):
     id = "reversion"
-    settings = {"days": 10, "short": False}           # chosen on 2006-2018: Sharpe 0.16. Every version with shorts lost money
+    # Chosen on 2006-2018: Sharpe 0.16. Every version with shorts lost money. With the risk officer on it scores 0.05 and
+    # 3 days scores 0.06, which is noise, so --select now marks 3 days. Kept at 10: a change is the owner's call, not a tweak.
+    settings = {"days": 10, "short": False}
     grid = [{"days": d, "short": s} for d in (3, 5, 10) for s in (False, True)]
     activity = {"tape": ("pulling this week's {t} closes", "ranking {t} on its latest drop"), "book": ("pulling {t} risk numbers", "checking {t} risk"),
                 "md": "reading the reversal ranking", "board": "placing {t} among the week's losers and winners"}
@@ -318,7 +391,7 @@ class Reversion(RuleStrategy):
                 "Buy the two weakest at 18% of the room each, betting they bounce.",
                 "Short the two strongest at 18% each, betting they give some back." if self.s["short"] else "Hold nothing else. There are no shorts.",
                 "Redo the ranking every day, so positions often last only a few days and trading costs add up.",
-                LIMITS_RULE]
+                *book_rules()]
 
     def signals(self, view: View) -> dict[str, float]:
         d = self.s["days"]
@@ -357,7 +430,7 @@ class EqualWeight(RuleStrategy):
         return ["Hold each of the room's six stocks at 15% of the room, which uses the whole 90% limit.",
                 "Never short and never sell on a signal.",
                 "Trade only to bring each holding back to 15% after prices move.",
-                LIMITS_RULE]
+                *book_rules()]
 
     def signals(self, view: View) -> dict[str, float]:
         return {t: 1.0 for t in view.tickers}
@@ -368,10 +441,10 @@ class EqualWeight(RuleStrategy):
     def read(self, t: str, m: dict, sig: dict[str, float], w: float, view: View) -> dict:
         return {"score": 0.5, "say": f"{t} is {pct(m['ret_3m'])} in 3 months. We hold it either way.",
                 "points": [f"3-month return {pct(m['ret_3m'])}, 12-month return {pct(m['ret_12m'])}",
-                           "This room holds all six stocks at 15% each whatever the chart says",
+                           "The rule asks for all six stocks at 15% each whatever the chart says",
                            f"Price is {pct(m['vs_ma200'])} against its 200-day average"],
                 "rows": [["3-month return", pct(m["ret_3m"])], ["12-month return", pct(m["ret_12m"])]],
-                "headline": "held at 15% like the other five",
+                "headline": f"held at {abs(w) * 100:.0f}% like the other five" if w else "not held: the target was cut to nothing",
                 "wrong_if": "nothing. This strategy holds all six whatever happens"}
 
 

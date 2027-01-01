@@ -2,11 +2,13 @@
 
   python -m pytest research-floor/tests/test_fund.py     (or: python tests/test_fund.py)
 """
+import datetime
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fund import MAX_GROSS, MAX_NAME, Fund, apply_limits, room_weights  # noqa: E402
+from fund import MAX_GROSS, MAX_NAME, RESTATED, Fund, apply_limits, room_weights  # noqa: E402
 
 ROOMS = ["tech", "energy", "banks"]
 
@@ -83,7 +85,6 @@ def test_weights_and_rebalance():
 
 
 def test_book_survives_a_save_and_load():
-    import json
     f = Fund(ROOMS)
     f.mark({"AAPL": 210.0, "BAC": 45.0}, prev={"AAPL": 200.0, "BAC": 50.0})
     f.fill("tech", "AAPL", 100, 200.0, "L"); f.fill("banks", "BAC", -200, 50.0, "S")
@@ -127,9 +128,204 @@ def test_trade_sizes_never_depend_on_a_later_price():
 
 def test_a_cost_comes_out_of_cash():
     f = Fund(ROOMS)
-    f.charge("tech", 12.345)
+    paid = f.charge("tech", 12.345)
     assert abs(f.rooms["tech"]["cash"] - (333_333.34 - 12.345)) < 0.006                                   # kept to the cent
     assert abs(f.snapshot()["pnl"] + 12.345) < 0.006 and f.rooms["banks"]["cash"] == 333_333.33
+    assert paid == round(333_333.34 - f.rooms["tech"]["cash"], 2) and abs(paid - 12.345) < 0.006          # it reports what really left the cash
+    assert f.rooms["tech"]["costs"] == {"trading": 0.0, "borrow": 0.0}                                    # a cost with no kind is in no tally
+    assert f.charge("tech", 0.10, "borrow") == 0.1 and f.rooms["tech"]["costs"] == {"trading": 0.0, "borrow": 0.1}
+
+
+# ---- costs, borrow and the peak: charged by the book itself, the same way live and in a backtest ----
+OLD_ROOM_KEYS = {"start", "cash", "nav", "pnl", "gross", "positions"}
+OLD_SNAPSHOT_KEYS = {"aum", "start", "pnl", "day_pnl", "cash", "rooms", "fills", "history"}
+OLD_BOOK = {"start": 1000000.0, "marks": {"AAPL": 200.0, "BAC": 50.0}, "prev": {"AAPL": 198.0},           # exactly what the floor saved before
+            "history": [[1798700000.0, 1000000.0], [1798700100.0, 1001000.0]],                           # peaks and costs existed
+            "fills": [{"t": 1798700050.0, "room": "tech", "ticker": "AAPL", "qty": 100, "price": 190.0, "who": "Priya", "side": "buy"}],
+            "rooms": {"tech": {"start": 333333.34, "cash": 314333.34, "positions": {"AAPL": {"qty": 100, "avg": 190.0}}},
+                      "energy": {"start": 333333.33, "cash": 333333.33, "positions": {}},
+                      "banks": {"start": 333333.33, "cash": 343333.33, "positions": {"BAC": {"qty": -200, "avg": 50.0}}}}}
+
+
+def cents(book: dict) -> dict:
+    """A {"nav", "peak"} answer to the cent, so it can be compared with numbers typed in here."""
+    return {k: round(v, 2) for k, v in book.items()}
+
+
+def refused(fn, *args, **kwargs) -> str:
+    try:
+        fn(*args, **kwargs)
+    except ValueError as e:
+        return str(e)
+    assert False, "this must be refused"
+
+
+def test_a_trading_cost_is_charged_exactly_once_on_the_fills_a_rebalance_makes():
+    w, px = {"A": 0.15, "B": -0.10, "C": 0.0}, {"A": 100.0, "B": 50.0, "C": 10.0}
+    free, paid = Fund(ROOMS), Fund(ROOMS)
+    free.rebalance("tech", w, px)                                                                         # no rate given: nothing is charged
+    fills = paid.rebalance("tech", w, px, cost_bps=5.0)
+    assert [(f["ticker"], f["qty"]) for f in fills] == [("B", -666), ("A", 500)] == [(f["ticker"], f["qty"]) for f in free.fills]
+    assert [f["cost"] for f in fills] == [16.65, 25.0] and [f["cost"] for f in free.fills] == [0.0, 0.0]  # 5 bp of 33,300 and of 50,000
+    assert paid.rooms["tech"]["costs"] == {"trading": 41.65, "borrow": 0.0} and free.rooms["tech"]["costs"] == {"trading": 0.0, "borrow": 0.0}
+    assert round(free.rooms["tech"]["cash"] - paid.rooms["tech"]["cash"], 2) == 41.65                     # the cost is all that differs
+    assert paid.rooms["tech"]["positions"] == free.rooms["tech"]["positions"]                             # sizes were set before any cost
+    assert paid.rebalance("tech", w, px, cost_bps=5.0) == [] and paid.rooms["tech"]["costs"]["trading"] == 41.65      # no fill, no cost
+    assert paid.fills[-1]["cost"] == 25.0 and paid.rooms["banks"]["costs"]["trading"] == 0.0              # and never another room's
+    more = paid.rebalance("tech", {"A": 0.10, "B": -0.10}, px, cost_bps=5.0)                              # a trim pays on the trim alone
+    assert [(f["ticker"], f["qty"], f["cost"]) for f in more] == [("A", -167, 8.35)] and paid.rooms["tech"]["costs"]["trading"] == 50.0
+    for bad in (-1.0, float("nan"), "free", None):
+        before = (dict(paid.rooms["tech"]["positions"]), paid.rooms["tech"]["cash"])
+        assert "trading cost" in refused(paid.rebalance, "tech", {"A": 0.0}, px, cost_bps=bad)
+        assert (dict(paid.rooms["tech"]["positions"]), paid.rooms["tech"]["cash"]) == before              # a bad rate trades nothing
+
+
+def test_short_borrow_is_charged_per_calendar_day_and_only_once_per_date():
+    f = Fund(ROOMS)
+    f.fill("banks", "BAC", -1000, 50.0); f.fill("banks", "JPM", 100, 200.0)                               # $50,000 short, $20,000 long
+    cash = f.rooms["banks"]["cash"]
+    assert f.accrue_borrow("banks", "2026-12-28", 0.5) == 0.0 and f.rooms["banks"]["cash"] == cash        # the first call only starts the clock
+    assert f.rooms["banks"]["borrow_through"] == "2026-12-28"
+    fee = f.accrue_borrow("banks", "2026-12-29", 0.5)
+    assert fee == 0.68 == round(50_000 * 0.005 / 365, 2) and round(cash - f.rooms["banks"]["cash"], 2) == 0.68        # one night, on the short only
+    for again in ("2026-12-29", "2026-12-28", "2026-01-01"):                                              # the same date, or an earlier one
+        assert f.accrue_borrow("banks", again, 0.5) == 0.0
+    assert round(cash - f.rooms["banks"]["cash"], 2) == 0.68 and f.rooms["banks"]["borrow_through"] == "2026-12-29"
+    assert f.accrue_borrow("banks", datetime.date(2027, 1, 4), 0.5) == round(50_000 * 0.005 * 6 / 365, 2) == 4.11     # six nights, weekend and holiday too
+    assert f.rooms["banks"]["costs"] == {"trading": 0.0, "borrow": 4.79} and f.rooms["banks"]["borrow_through"] == "2027-01-04"
+    assert f.accrue_borrow("tech", "2027-01-04", 0.5) == 0.0 and f.accrue_borrow("tech", "2027-01-05", 0.5) == 0.0    # no shorts, no fee
+    assert f.rooms["tech"]["costs"]["borrow"] == 0.0 and f.rooms["tech"]["borrow_through"] == "2027-01-05"
+    g = Fund.from_dict(json.loads(json.dumps(f.to_dict())), ROOMS)            # the date is saved with the book
+    assert g.rooms["banks"]["borrow_through"] == "2027-01-04" and g.accrue_borrow("banks", "2027-01-04", 0.5) == 0.0
+    assert g.accrue_borrow("banks", "2027-01-05 00:00:00", 0.5) == 0.68 and g.rooms["banks"]["costs"]["borrow"] == 5.47
+    assert "date" in refused(g.accrue_borrow, "banks", "tomorrow", 0.5) and "borrow rate" in refused(g.accrue_borrow, "banks", "2027-01-06", -0.5)
+    assert g.rooms["banks"]["borrow_through"] == "2027-01-05" and g.rooms["banks"]["costs"]["borrow"] == 5.47         # a refused call changes nothing
+
+
+def test_a_rooms_peak_only_moves_at_a_decision_and_never_falls():
+    f = Fund(ROOMS)
+    assert f.rooms["tech"]["peak"] is None and f.snapshot()["rooms"]["tech"]["peak"] == 333_333.34        # no decision yet: its value stands in
+    assert cents(f.book_at("tech", {})) == {"nav": 333_333.34, "peak": 333_333.34}
+    f.fill("tech", "A", 1000, 100.0)
+    assert cents(f.book_at("tech", {"A": 110.0})) == {"nav": 343_333.34, "peak": 343_333.34}              # a new high
+    assert cents(f.book_at("tech", {"A": 70.0})) == {"nav": 303_333.34, "peak": 343_333.34}               # a fall leaves the peak
+    f.mark({"A": 500.0})                                                                                  # a later price is not a decision
+    assert round(f.rooms["tech"]["peak"], 2) == 343_333.34 and f.snapshot()["rooms"]["tech"]["peak"] == 343_333.34
+    assert cents(f.book_at("tech", {"A": 70.0})) == {"nav": 303_333.34, "peak": 343_333.34}
+    assert f.rooms["banks"]["peak"] is None                                                               # each room has its own
+    g = Fund.from_dict(json.loads(json.dumps(f.to_dict())), ROOMS)
+    assert g.rooms["tech"]["peak"] == f.rooms["tech"]["peak"] and g.book_at("tech", {"A": 70.0}) == f.book_at("tech", {"A": 70.0})
+
+
+def test_no_hindsight_the_peak_the_fee_and_the_cost_never_use_a_later_price():
+    """The closes a decision is made on are handed in. Whatever the book is marked at afterwards must change none of them."""
+    decided_on, results = {"A": 100.0, "B": 50.0}, []
+    for later in ({"A": 100.0, "B": 50.0}, {"A": 300.0, "B": 5.0}, {"A": 20.0, "B": 140.0}):              # three different next days
+        f = Fund(ROOMS)
+        f.rebalance("tech", {"A": 0.15, "B": -0.10}, decided_on, cost_bps=5.0)
+        f.accrue_borrow("tech", "2026-12-28", 2.0, decided_on)
+        f.mark(later)                                                                                     # the latest close arrives
+        fee = f.accrue_borrow("tech", "2026-12-29", 2.0, decided_on)
+        book = f.book_at("tech", decided_on)
+        fills = f.rebalance("tech", {"A": 0.18, "B": -0.05}, decided_on, cost_bps=5.0)
+        results.append((fee, book, [(x["ticker"], x["qty"], x["price"], x["cost"]) for x in fills], f.rooms["tech"]["cash"],
+                        dict(f.rooms["tech"]["costs"]), f.rooms["tech"]["peak"], f.snapshot()["rooms"]["tech"]["nav"]))
+    assert results[0][:6] == results[1][:6] == results[2][:6] and results[0][0] == 1.82 and results[0][2]
+    assert len({r[6] for r in results}) == 3                                                              # only what the book is worth moved
+
+
+def test_an_old_saved_book_still_loads_with_no_costs_no_borrow_date_and_no_drawdown():
+    f = Fund.from_dict(json.loads(json.dumps(OLD_BOOK)), ROOMS)
+    snap = f.snapshot()
+    assert snap["aum"] == 1_001_000.0 and snap["rooms"]["tech"]["positions"][0]["qty"] == 100 and len(f.fills) == 1
+    assert snap["costs"] == {"trading": 0.0, "borrow": 0.0}
+    for r in ROOMS:
+        assert f.rooms[r]["peak"] is None and f.rooms[r]["borrow_through"] is None and f.rooms[r]["costs"] == {"trading": 0.0, "borrow": 0.0}
+        assert snap["rooms"][r]["peak"] == snap["rooms"][r]["nav"]                                        # peak = what the room is worth now
+    for prices in ({"AAPL": 150.0}, {"AAPL": 200.0}, {"AAPL": 260.0}):                                    # whatever the first decision's closes are,
+        g = Fund.from_dict(json.loads(json.dumps(OLD_BOOK)), ROOMS)                                       # the old book starts with no drawdown
+        book = g.book_at("tech", prices)
+        assert book["nav"] == book["peak"] and round(book["nav"], 2) == 314_333.34 + 100 * prices["AAPL"]
+    assert f.accrue_borrow("banks", "2026-12-30", 0.5) == 0.0 and f.accrue_borrow("banks", "2026-12-31", 0.5) == 0.14     # 200 short at 50
+    damaged = json.loads(json.dumps(OLD_BOOK))                                                            # new fields that cannot be read are
+    damaged["rooms"]["tech"].update(peak="high", costs=[1, 2], borrow_through={"day": 3})                 # treated as missing, never fatal
+    damaged["rooms"]["banks"].update(peak=float("nan"), costs={"trading": "lots", "borrow": -4}, borrow_through="2026-13-45")
+    damaged["rooms"]["energy"].update(peak=-5, costs={"trading": 12.5}, borrow_through="2026-12-30")
+    h = Fund.from_dict(damaged, ROOMS)
+    assert h.snapshot()["aum"] == 1_001_000.0 and [h.rooms[r]["peak"] for r in ROOMS] == [None, None, None]
+    assert h.rooms["tech"]["costs"] == h.rooms["banks"]["costs"] == {"trading": 0.0, "borrow": 0.0}
+    assert h.rooms["energy"]["costs"] == {"trading": 12.5, "borrow": 0.0} and h.rooms["energy"]["borrow_through"] == "2026-12-30"
+    assert h.rooms["tech"]["borrow_through"] is None and h.rooms["banks"]["borrow_through"] is None
+
+
+def test_the_snapshot_adds_costs_and_the_peak_and_keeps_every_old_field():
+    f = Fund(ROOMS)
+    px = {"A": 100.0, "B": 50.0}
+    f.accrue_borrow("tech", "2026-12-28", 0.5, px)
+    f.rebalance("tech", {"A": 0.15, "B": -0.10}, px, cost_bps=5.0)
+    f.rebalance("banks", {"JPM": 0.18}, {"JPM": 200.0}, cost_bps=5.0)
+    f.accrue_borrow("tech", "2026-12-31", 0.5, px)
+    s = f.snapshot()
+    assert OLD_SNAPSHOT_KEYS <= set(s) and all(OLD_ROOM_KEYS <= set(r) for r in s["rooms"].values())
+    assert s["rooms"]["tech"]["costs"] == {"trading": 41.65, "borrow": 1.37} and s["rooms"]["banks"]["costs"] == {"trading": 29.9, "borrow": 0.0}
+    assert s["rooms"]["energy"]["costs"] == {"trading": 0.0, "borrow": 0.0} and s["costs"] == {"trading": 71.55, "borrow": 1.37}
+    assert s["pnl"] == round(-(71.55 + 1.37), 2) == round(s["aum"] - 1_000_000, 2)                        # at flat prices the costs are the whole loss
+    assert s["rooms"]["tech"]["borrow_through"] == "2026-12-31" and s["rooms"]["banks"]["borrow_through"] is None
+    assert all(f["cost"] > 0 for f in s["fills"]) and round(sum(f["cost"] for f in s["fills"]), 2) == s["costs"]["trading"]
+    g = Fund.from_dict(json.loads(json.dumps(f.to_dict())), ROOMS)            # and all of it is saved
+    assert g.snapshot()["rooms"] == s["rooms"] and g.snapshot()["costs"] == s["costs"]
+
+
+# ---- added after the review: a split or a dividend restates the whole price series ----
+def test_a_restated_series_changes_the_shares_and_prices_and_never_what_the_book_is_worth():
+    f = Fund(ROOMS)
+    f.fill("tech", "AAPL", 100, 200.0)
+    f.fill("banks", "BAC", -300, 50.0)
+    f.mark({"AAPL": 210.0, "BAC": 48.0}, prev={"AAPL": 208.0, "BAC": 49.0})
+    before = f.snapshot()
+    f.restate("AAPL", 0.5)                                            # a 2-for-1 split: every earlier close is halved
+    tech = f.snapshot()["rooms"]["tech"]
+    assert [(p["qty"], p["avg"], p["mark"], p["value"], p["pnl"]) for p in tech["positions"]] == [(200, 100.0, 105.0, 21_000.0, 1_000.0)]
+    assert f.prev["AAPL"] == 104.0 and tech["nav"] == before["rooms"]["tech"]["nav"] and tech["cash"] == before["rooms"]["tech"]["cash"]
+    f.restate("BAC", 0.99)                                            # a 1% dividend: the short owes it, as 3.03 more shares
+    banks = f.snapshot()["rooms"]["banks"]
+    assert banks["positions"][0]["qty"] == -303 and abs(banks["positions"][0]["avg"] - 49.5) < 1e-9
+    assert banks["nav"] == before["rooms"]["banks"]["nav"]             # the 0.03 of a share is settled in cash, to the cent
+    assert banks["cash"] == round(before["rooms"]["banks"]["cash"] - 0.030303030303 * 47.52, 2)
+    assert f.snapshot()["aum"] == before["aum"] and abs(f.snapshot()["day_pnl"] - before["day_pnl"]) < 0.05
+    assert len(f.fills) == 2 and f.fills[0]["price"] == 200.0          # what was filled is history and is not rewritten
+    for bad in (0, -1, float("nan"), None, "half"):
+        assert "factor" in refused(f.restate, "AAPL", bad)
+    f.restate("NVDA", 0.5)                                            # a stock the book does not hold: nothing to do
+    assert f.snapshot()["aum"] == before["aum"]
+    small = Fund(ROOMS)
+    small.fill("tech", "AAPL", 3, 200.0)
+    small.restate("AAPL", 8.0)                                        # a reverse split that leaves under half a share
+    assert small.rooms["tech"]["positions"] == {} and small.snapshot()["aum"] == 1_000_000.0
+
+
+def test_rebase_restates_only_when_a_finished_close_was_changed_by_more_than_a_basis_point():
+    f = Fund(ROOMS)
+    f.fill("tech", "AAPL", 100, 200.0)
+    f.fill("energy", "XOM", 100, 100.0)
+    day1 = {"AAPL": {"2026-12-28": 198.0, "2026-12-29": 200.0}, "XOM": {"2026-12-28": 99.0, "2026-12-29": 100.0}, "SPY": {"2026-12-29": 600.0}}
+    assert f.rebase(day1) == {} and f.basis["AAPL"] == {"date": "2026-12-29", "close": 200.0}    # the first look only starts it
+    wobble = {"AAPL": {"2026-12-29": 200.0 * (1 + RESTATED / 100), "2026-12-30": 204.0}, "XOM": {"2026-12-29": 100.0, "2026-12-30": 101.0}}
+    assert f.rebase(wobble) == {} and f.rooms["tech"]["positions"]["AAPL"]["qty"] == 100         # a millionth is not a restatement
+    assert f.basis["AAPL"]["date"] == "2026-12-30" and f.basis["SPY"] == {"date": "2026-12-29", "close": 600.0}
+    split = {"AAPL": {"2026-12-29": 100.0, "2026-12-30": 102.0, "2026-12-31": 103.0}, "XOM": {"2026-12-30": 100.495, "2026-12-31": 100.0},
+             "SPY": {"2026-12-29": 597.0, "2026-12-30": 599.0}, "JUNK": {"never": 1.0, "2026-12-30": float("nan")}}
+    moved = f.rebase(split)
+    assert set(moved) == {"AAPL", "XOM", "SPY"} and moved["AAPL"] == 0.5 and abs(moved["XOM"] - 0.995) < 1e-12 and moved["SPY"] == 0.995
+    assert f.rooms["tech"]["positions"]["AAPL"] == {"qty": 200, "avg": 100.0} and f.rooms["energy"]["positions"]["XOM"]["qty"] == 101
+    assert f.basis["AAPL"] == {"date": "2026-12-31", "close": 103.0} and "JUNK" not in f.basis
+    assert f.rebase(split) == {}                                      # the same download again changes nothing
+    g = Fund.from_dict(json.loads(json.dumps(f.to_dict())), ROOMS)    # the closes kept are saved with the book
+    assert g.basis == f.basis and g.rebase(split) == {}
+    old = Fund.from_dict(json.loads(json.dumps(OLD_BOOK)), ROOMS)     # a book saved before this existed starts on its first look
+    assert old.basis == {} and old.rebase(split) == {} and old.basis["AAPL"]["close"] == 103.0
+    damaged = Fund.from_dict({**json.loads(json.dumps(f.to_dict())), "basis": {"AAPL": "x", "XOM": {"date": "soon", "close": 1}, "SPY": {"date": "2026-12-30", "close": -1}}}, ROOMS)
+    assert damaged.basis == {}
 
 
 if __name__ == "__main__":

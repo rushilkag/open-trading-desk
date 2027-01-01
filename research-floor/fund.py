@@ -3,14 +3,40 @@
 Paper only. There is no broker, no exchange key and no order routing in this file or anywhere
 else in the project: a "fill" is a line added to a list in memory.
 
-  room_weights()   turns the house strategy's theses into signed target weights
-  apply_limits()   the limits every strategy's target weights go through
-  Fund.rebalance() moves each name toward its target with paper fills
-  Fund.mark()      sets the price every position is valued at
-  Fund.to_dict()   / Fund.from_dict() save and restore the book, so the track record survives a restart
+  room_weights()        turns the house strategy's theses into signed target weights
+  apply_limits()        the limits every strategy's target weights go through
+  Fund.accrue_borrow()  charges a room for borrowing its shorts, by the calendar day, once per date
+  Fund.book_at()        a room's value at a set of closes and its highest such value so far: what the risk officer is handed
+  Fund.rebalance()      moves each name toward its target with paper fills, and charges the trading cost on them
+  Fund.mark()           sets the price every position is valued at
+  Fund.rebase()         notices that a stock's price series was restated (a split, a dividend) and calls Fund.restate()
+  Fund.to_dict()        / Fund.from_dict() save and restore the book, so the track record survives a restart
+
+One decision, in this order, on the live floor and in a backtest alike. `closes` are the closes the decision is made on:
+
+  accrue_borrow(room, date of those closes, yearly rate, closes)    the nights since the last decision are paid for
+  book_at(room, closes)                                             the room's value and peak, for the risk officer
+  rebalance(room, the decided weights, closes, cost_bps=...)        fills at those closes, and the cost of each fill
+
+No hindsight: all three are handed the decision's own closes and use them, never a later mark. So a size, a cost and
+the peak never depend on a price the decision could not have seen. mark() is the only place a later close comes in,
+and it only changes what the book is worth.
+
+Restated prices. With adjusted prices, a split or a dividend makes Yahoo restate every earlier close of the stock.
+A book that kept its shares and its average price in the old series would then be valued in the new one: a 2-for-1
+split would look like half the position lost. rebase() remembers one finished close per stock (`basis`), compares it
+with the same day's close in each new download, and when they differ by more than RESTATED it restates the position:
+shares divided by the factor, every price of the stock multiplied by it, so the position is worth what it was. That
+is also how the live book earns a dividend, exactly as the backtests' adjusted prices do: as more shares. It reads
+only finished closes the book already traded on, in their new units. No later price comes into it.
+
+Costs are charged only at the rates the caller passes (backtest.COST_BPS and backtest.BORROW_PCT are the project's).
+They leave the room's cash to the cent and are added up per room in `costs`.
 """
 from __future__ import annotations
 
+import datetime
+import math
 import threading
 import time
 
@@ -20,6 +46,10 @@ MAX_NAME = 0.18          # one name, as a share of room NAV
 MIN_NOTIONAL = 400.0     # smaller trades are ignored
 KEEP_FILLS, SHOW_FILLS = 200, 40
 KEEP_HISTORY, SHOW_HISTORY = 5000, 400
+# A finished close that differs by more than this share between two downloads was restated. Why one basis point: the
+# same close differs by about a millionth from one download to the next, and a dividend smaller than a basis point of
+# the price is not worth a trade's rounding. Fixed before any restatement was seen. A smaller dividend is not noticed.
+RESTATED = 1e-4
 
 
 def apply_limits(weights: dict[str, float]) -> dict[str, float]:
@@ -29,6 +59,31 @@ def apply_limits(weights: dict[str, float]) -> dict[str, float]:
     if gross > MAX_GROSS:
         w = {t: x * MAX_GROSS / gross for t, x in w.items()}
     return {t: round(x, 4) for t, x in w.items()}
+
+
+def _number(x) -> float | None:
+    """`x` as a plain float, or None when it is missing or is not a finite number."""
+    try:
+        y = float(x)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return y if math.isfinite(y) else None
+
+
+def _day(x) -> datetime.date | None:
+    """`x` (a date, a timestamp or 'YYYY-MM-DD' text) as a calendar date, or None when it is not one."""
+    try:
+        return datetime.date.fromisoformat(str(x)[:10])
+    except ValueError:
+        return None
+
+
+def _rate(x, what: str) -> float:
+    """A cost rate as a float. A rate that is negative or not a number is a mistake by the caller, never a rebate."""
+    y = _number(x)
+    if y is None or y < 0:
+        raise ValueError(f"{what} must be a number that is zero or more, not {x!r}")
+    return y
 
 
 def room_weights(theses: dict[str, dict], style: str) -> dict[str, float]:
@@ -55,31 +110,61 @@ class Fund:
         cents = int(round(start * 100))
         each, extra = divmod(cents, len(rooms))          # leftover cents go to the first room
         self.start = start
+        # peak: the room's highest value at a decision close (book_at). None until its first decision
+        # costs: dollars this room has paid. borrow_through: the last date its shorts are paid up to, None before the first
         self.rooms = {r: {"start": (each + (extra if i == 0 else 0)) / 100, "cash": (each + (extra if i == 0 else 0)) / 100,
-                          "positions": {}} for i, r in enumerate(rooms)}
+                          "positions": {}, "peak": None, "costs": {"trading": 0.0, "borrow": 0.0}, "borrow_through": None}
+                      for i, r in enumerate(rooms)}
         self.marks: dict[str, float] = {}
         self.prev: dict[str, float] = {}
         self.fills: list[dict] = []
         self.history: list[list[float]] = [[time.time(), float(start)]]      # [time, AUM] each time AUM changes
+        self.basis: dict[str, dict] = {}                 # ticker -> {"date", "close"}: one finished close in the series the book is in
 
     # ---- saving ----
     def to_dict(self) -> dict:
         with self.lock:
             return {"start": self.start, "rooms": self.rooms, "marks": self.marks, "prev": self.prev,
-                    "fills": self.fills, "history": self.history}
+                    "fills": self.fills, "history": self.history, "basis": self.basis}
 
     @classmethod
     def from_dict(cls, d: dict, rooms: list[str]) -> "Fund":
-        """Rebuild a saved book. Raises ValueError if it was saved for a different set of rooms."""
+        """Rebuild a saved book. Raises ValueError if it was saved for a different set of rooms.
+
+        A book saved before peaks and costs existed loads with no costs paid, no borrow date and no peak. A room with no
+        peak takes its value at its first decision as the peak, so an old book starts with no drawdown. Any of the three
+        that cannot be read is treated as missing. It never stops the book from loading.
+        """
         if sorted(d.get("rooms", {})) != sorted(rooms):
             raise ValueError("saved book has different rooms")
         f = cls(rooms, float(d["start"]))
         f.rooms = {r: {"start": float(d["rooms"][r]["start"]), "cash": float(d["rooms"][r]["cash"]),
-                       "positions": {t: {"qty": int(x["qty"]), "avg": float(x["avg"])} for t, x in d["rooms"][r]["positions"].items()}}
+                       "positions": {t: {"qty": int(x["qty"]), "avg": float(x["avg"])} for t, x in d["rooms"][r]["positions"].items()},
+                       **cls._added_later(d["rooms"][r])}
                    for r in rooms}
         f.marks, f.prev = dict(d.get("marks", {})), dict(d.get("prev", {}))
         f.fills, f.history = list(d.get("fills", []))[-KEEP_FILLS:], [list(x) for x in d.get("history", [])][-KEEP_HISTORY:] or f.history
+        f.basis = cls._saved_basis(d.get("basis"))           # missing in older books: the first rebase() starts it
         return f
+
+    @staticmethod
+    def _saved_basis(saved) -> dict:
+        """The saved reference closes, read leniently: one that is not a date and a price above zero is left out."""
+        out = {}
+        for t, x in (saved.items() if isinstance(saved, dict) else []):
+            day, close = (_day(x.get("date")), _number(x.get("close"))) if isinstance(x, dict) else (None, None)
+            if day and close and close > 0:
+                out[str(t)] = {"date": day.isoformat(), "close": close}
+        return out
+
+    @staticmethod
+    def _added_later(saved: dict) -> dict:
+        """A saved room's peak, costs and borrow date, read leniently: each is missing in older files."""
+        peak, paid, through = _number(saved.get("peak")), saved.get("costs"), _day(saved.get("borrow_through"))
+        paid = paid if isinstance(paid, dict) else {}
+        return {"peak": peak if peak and peak > 0 else None,
+                "costs": {k: round(max(0.0, _number(paid.get(k)) or 0.0), 2) for k in ("trading", "borrow")},
+                "borrow_through": through.isoformat() if through else None}
 
     def _record(self) -> None:
         aum = round(sum(self.room_nav(r) for r in self.rooms), 2)
@@ -94,6 +179,59 @@ class Fund:
             if prev:
                 self.prev.update({t: float(p) for t, p in prev.items()})
             self._record()
+
+    def restate(self, ticker: str, factor: float) -> None:
+        """Put one stock in a restated price series: every price of it the book holds is multiplied by `factor` and
+        the shares are divided by it, so the position is worth exactly what it was at its mark.
+
+        A 2-for-1 split is a factor of 0.5: twice the shares at half the price. A dividend is a factor just under 1:
+        a few more shares, which is the dividend reinvested (a short pays it the same way). Shares stay whole. The
+        part of a share left over is settled in cash at the restated mark. Fills already listed are history and are
+        left as they were made.
+        """
+        f = _number(factor)
+        if f is None or f <= 0:
+            raise ValueError(f"a price series is restated by a factor above zero, not {factor!r}")
+        with self.lock:
+            for held in (self.marks, self.prev):
+                if ticker in held:
+                    held[ticker] = held[ticker] * f
+            for book in self.rooms.values():
+                pos = book["positions"].get(ticker)
+                if pos is None:
+                    continue
+                exact, avg = pos["qty"] / f, pos["avg"] * f
+                qty = int(round(exact))
+                book["cash"] = round(book["cash"] + (exact - qty) * self.marks.get(ticker, avg), 2)
+                if qty:
+                    book["positions"][ticker] = {"qty": qty, "avg": avg}
+                else:
+                    del book["positions"][ticker]
+            self._record()
+
+    def rebase(self, closes: dict[str, dict[str, float]]) -> dict[str, float]:
+        """Compare a new download with the one the book is in, restate what moved, and return {ticker: factor}.
+
+        `closes` is {ticker: {"YYYY-MM-DD": close}} and must hold finished closes only. For each stock the close kept
+        from the last call is compared with the same date's close now. A difference above RESTATED means the series
+        was restated by new / old, and restate() is called with that factor. The newest date given then becomes the
+        close kept for next time. The first call for a stock only starts it: a book saved before this existed cannot
+        know whether its prices were restated while it was not running.
+        """
+        moved = {}
+        with self.lock:
+            for t, series in closes.items():
+                dated = {d.isoformat(): c for a, b in series.items() if (d := _day(a)) and (c := _number(b)) and c > 0}
+                if not dated:
+                    continue
+                kept = self.basis.get(t)
+                now = dated.get(kept["date"]) if kept else None
+                if now is not None and abs(now / kept["close"] - 1) > RESTATED:
+                    moved[t] = now / kept["close"]
+                    self.restate(t, moved[t])
+                newest = max(dated)
+                self.basis[t] = {"date": newest, "close": dated[newest]}
+        return moved
 
     # ---- trading ----
     def owner_of(self, ticker: str) -> str | None:
@@ -130,21 +268,73 @@ class Fund:
             self._record()
             return f
 
-    def charge(self, room: str, amount: float) -> None:
-        """Take a cost out of a room's cash. The live floor charges nothing; backtest.py uses this for trading and borrow costs."""
-        with self.lock:
-            self.rooms[room]["cash"] = round(self.rooms[room]["cash"] - float(amount), 2)
-            self._record()
+    def charge(self, room: str, amount: float, kind: str | None = None) -> float:
+        """Take a cost out of a room's cash, to the cent, and return what was taken.
 
-    def rebalance(self, room: str, weights: dict[str, float], prices: dict[str, float], who: dict | None = None) -> list[dict]:
+        rebalance() and accrue_borrow() charge through here, on the live floor and in backtests alike, and name the
+        `kind` ("trading" or "borrow") so the room's `costs` add up to exactly what left its cash.
+        """
+        with self.lock:
+            book = self.rooms[room]
+            before = book["cash"]
+            book["cash"] = round(before - float(amount), 2)
+            paid = round(before - book["cash"], 2)
+            if kind is not None:
+                book["costs"][kind] = round(book["costs"][kind] + paid, 2)
+            self._record()
+            return paid
+
+    def value_at(self, room: str, prices: dict[str, float]) -> float:
+        """What a room is worth at `prices`: cash plus every position. A position with no price there keeps its last mark."""
+        book = self.rooms[room]
+        return book["cash"] + sum(p["qty"] * prices.get(t, self.marks.get(t, p["avg"])) for t, p in book["positions"].items())
+
+    def book_at(self, room: str, prices: dict[str, float]) -> dict:
+        """{"nav", "peak"}: the room's value at the closes a decision is made on, and its highest such value so far.
+
+        This is what the risk officer's drawdown brake is handed (Strategy.decide(view, book=...)). Call it once per
+        decision with the decision's own closes, after accrue_borrow() and before rebalance(). It is the only place the
+        peak moves, so the peak never holds a price from after a decision. A room with no peak yet starts one here.
+        """
+        with self.lock:
+            book, nav = self.rooms[room], self.value_at(room, prices)
+            book["peak"] = nav if book["peak"] is None else max(book["peak"], nav)
+            return {"nav": nav, "peak": book["peak"]}
+
+    def accrue_borrow(self, room: str, day, annual_pct: float, prices: dict[str, float] | None = None) -> float:
+        """Charge a room for borrowing its shorts over the calendar days since it last paid, up to `day`. Returns the fee.
+
+        `day` is the date of the closes a decision is made on, and `prices` those closes: the shorts are valued there
+        (at the marks when no prices are given). The fee is short value * annual_pct / 100 * days / 365, weekends and
+        holidays included. Once per date: a second call for the same date, or an earlier one, charges nothing. The
+        first call ever only starts the clock, because nobody knows how long an old book has been short.
+        """
+        with self.lock:
+            book, rate, today = self.rooms[room], _rate(annual_pct, "the yearly borrow rate"), _day(day)
+            if today is None:
+                raise ValueError(f"borrow is charged up to a date, not {day!r}")
+            last = _day(book["borrow_through"])
+            if last is not None and today <= last:
+                return 0.0
+            book["borrow_through"] = today.isoformat()
+            if last is None:
+                return 0.0
+            short = sum(-p["qty"] * (prices or {}).get(t, self.marks.get(t, p["avg"])) for t, p in book["positions"].items() if p["qty"] < 0)
+            return self.charge(room, short * rate / 100 * (today - last).days / 365, "borrow")
+
+    def rebalance(self, room: str, weights: dict[str, float], prices: dict[str, float], who: dict | None = None,
+                  cost_bps: float = 0.0) -> list[dict]:
         """Move each name toward weight * room NAV / price, filling at prices[ticker]. Sells go first to free cash.
 
         The weights go through apply_limits() first. Sizes are worked out from `prices`, the same closes the calls were
         made on and the fills happen at, never from a later mark: a size must not depend on a move it could not have seen.
+
+        `cost_bps` is the trading cost in basis points of each fill's value. It is charged once, on the fills made here,
+        after the last of them, and each fill returned carries its own `cost` in dollars. No fill, no cost.
         """
         with self.lock:
-            weights, book, orders = apply_limits(weights), self.rooms[room], []
-            nav = book["cash"] + sum(p["qty"] * prices.get(t, self.marks.get(t, p["avg"])) for t, p in book["positions"].items())
+            weights, book, orders, rate = apply_limits(weights), self.rooms[room], [], _rate(cost_bps, "the trading cost")
+            nav = self.value_at(room, prices)
             for t, w in weights.items():
                 if t not in prices or prices[t] <= 0:
                     continue
@@ -155,6 +345,8 @@ class Fund:
                 f = self.fill(room, t, delta, prices[t], (who or {}).get("long" if w >= 0 else "short", "")) if delta else None
                 if f:
                     out.append(f)
+            for f in out:
+                f["cost"] = self.charge(room, abs(f["qty"] * f["price"]) * rate / 10_000, "trading")
             return out
 
     # ---- valuation ----
@@ -164,7 +356,7 @@ class Fund:
 
     def snapshot(self) -> dict:
         with self.lock:
-            rooms, day = {}, 0.0
+            rooms, day, kinds = {}, 0.0, ("trading", "borrow")
             for r, b in self.rooms.items():
                 pos = []
                 for t, p in sorted(b["positions"].items()):
@@ -174,8 +366,12 @@ class Fund:
                     day += p["qty"] * (m - self.prev.get(t, m))
                 nav = self.room_nav(r)
                 rooms[r] = {"start": b["start"], "cash": b["cash"], "nav": round(nav, 2), "pnl": round(nav - b["start"], 2),
-                            "gross": round(sum(abs(x["value"]) for x in pos), 2), "positions": pos}
+                            "gross": round(sum(abs(x["value"]) for x in pos), 2), "positions": pos,
+                            # added later. peak: highest value at a decision close, or today's value before the first decision
+                            "peak": round(nav if b["peak"] is None else b["peak"], 2), "costs": {k: round(b["costs"][k], 2) for k in kinds},
+                            "borrow_through": b["borrow_through"]}
             aum = round(sum(x["nav"] for x in rooms.values()), 2)
             return {"aum": aum, "start": self.start, "pnl": round(aum - self.start, 2), "day_pnl": round(day, 2),
                     "cash": round(sum(x["cash"] for x in rooms.values()), 2), "rooms": rooms, "fills": self.fills[-SHOW_FILLS:],
-                    "history": self.history[-SHOW_HISTORY:]}
+                    "history": self.history[-SHOW_HISTORY:],
+                    "costs": {k: round(sum(x["costs"][k] for x in rooms.values()), 2) for k in kinds}}

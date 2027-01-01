@@ -2,14 +2,20 @@
 
   python -m pytest research-floor/tests/test_strategies.py     (or: python tests/test_strategies.py)
 """
+import dataclasses
 import json
+import re
 import sys
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fake_prices as fake  # noqa: E402
 import fund as F  # noqa: E402
 import research as R  # noqa: E402
+import risk as K  # noqa: E402
 import strategies as S  # noqa: E402
 
 TECH = R.ROOMS["tech"]["tickers"]
@@ -27,6 +33,19 @@ def every_variant():
     return list(S.STRATEGIES.values()) + [type(s)(**g) for s in S.STRATEGIES.values() for g in s.grid]
 
 
+def rough(days: int = 520, seed: int = 11, start: str = "2021-01-04") -> dict:
+    """Made-up prices that swing hard and move together, so a full room is forecast to swing more than the risk limit."""
+    rng, idx, out = np.random.default_rng(seed), pd.bdate_range(start, periods=days), {}
+    market = rng.normal(0.0, 0.02, days)
+    for k, t in enumerate(fake.TICKERS + ["SPY"]):
+        steps = market + rng.normal((k % 6 - 2.5) * 0.0004, 0.010, days)
+        out[t] = pd.DataFrame({"Close": 40.0 * (1 + k % 5) * np.exp(np.cumsum(steps)), "Volume": 1e6 * (1 + rng.random(days))}, index=idx)
+    return out
+
+
+DOWN = {"nav": 85.0, "peak": 100.0}                               # a room 15% below its peak: past the first brake line
+
+
 def test_menu_has_the_default_and_at_least_three_more():
     assert S.DEFAULT == "house" and S.DEFAULT in S.STRATEGIES and len(S.STRATEGIES) >= 4
     assert [m["id"] for m in S.menu()] == list(S.STRATEGIES)
@@ -34,7 +53,8 @@ def test_menu_has_the_default_and_at_least_three_more():
         d = s.describe()
         assert json.loads(json.dumps(d)) == d and set(d) == {"id", "name", "summary", "rules"}
         assert d["name"] and len(d["name"]) <= 20 and d["summary"].endswith(".")
-        assert 3 <= len(d["rules"]) <= 6 and all(isinstance(r, str) and 10 < len(r) <= 110 for r in d["rules"])
+        assert 3 <= len(d["rules"]) <= 7 and all(isinstance(r, str) and 10 < len(r) <= 110 for r in d["rules"])
+        assert d["rules"] == s.rules() and d["rules"][-2:] == [S.LIMITS_RULE, S.RISK_RULE]       # every board ends with the limits, then risk
         assert s.s in s.grid or not s.grid                       # the live settings are one of the tested candidates
     assert S.get("house").uses_company_figures and not any(s.uses_company_figures for k, s in S.STRATEGIES.items() if k != "house")
     try:
@@ -139,6 +159,124 @@ def test_house_strategy_is_the_original_rules():
         assert d.weights == F.room_weights(theses, "momentum")
         assert all(d.theses[t]["stance"] == theses[t]["stance"] and d.theses[t]["score"] == theses[t]["score"] for t in TECH)
     assert S.get("house").decide(view_at(frames, 699, style="value", info=info), False).weights == F.room_weights(theses, "value")
+
+
+# ---- the risk officer: every weight goes strategy -> the book's limits -> risk, and the talk is about what is left ----
+def test_the_risk_line_on_the_board_states_the_limits_risk_really_uses():
+    assert S.RISK_ON is True and S.book_rules() == [S.LIMITS_RULE, S.RISK_RULE]
+    assert "20% a year" in S.RISK_RULE and "10% below its peak" in S.RISK_RULE and (K.TARGET_VOL, K.BRAKES[0][0]) == (0.20, -0.10)
+    assert S.RISK_RULE.startswith("Risk officer: targets are cut") and len(S.RISK_RULE) <= 110
+
+
+def test_the_risk_officer_can_only_shrink_what_the_limits_let_through():
+    frames, rules = rough(), set()
+    for n in (420, 470, 519):
+        for rid, cfg in R.ROOMS.items():
+            v = view_at(frames, n, cfg["tickers"], cfg["style"])
+            for s in every_variant():
+                d, plain = s.decide(v, False, book=DOWN), s.decide(v, False, book=DOWN, risk=False)
+                assert plain.risk is None and isinstance(d.risk, K.Review) and d.risk.before == plain.weights     # risk is handed the limited weights
+                assert d.weights == d.risk.weights and set(d.weights) == set(cfg["tickers"])
+                assert d.weights == K.review(plain.weights, v, **DOWN).weights                                    # and nothing is done to them after
+                for t, w in d.weights.items():
+                    b = plain.weights[t]
+                    assert abs(w) <= abs(b) and w * b >= 0 and (w == 0) == (b == 0), (s.id, t, b, w)              # smaller, same side, zero stays zero
+                assert max(abs(x) for x in d.weights.values()) <= F.MAX_NAME and sum(abs(x) for x in d.weights.values()) <= F.MAX_GROSS + 1e-9
+                assert d.risk.drawdown == 85.0 / 100.0 - 1 and any(a["rule"] == "drawdown" for a in d.risk.actions) == any(plain.weights.values())
+                rules |= {a["rule"] for a in d.risk.actions}
+                calm = s.decide(v, False)                                                                         # no book: no drawdown to brake on
+                assert calm.risk.drawdown is None and not any(a["rule"] == "drawdown" for a in calm.risk.actions)
+    assert rules == {"volatility", "drawdown"}                                                                    # both rules really cut something here
+
+
+def test_the_switch_and_the_flag_turn_the_risk_officer_off_and_nothing_else():
+    v = view_at(rough(), 470)
+    on = {s.id: s.decide(v, False, book=DOWN) for s in S.STRATEGIES.values()}
+    assert all(d.risk is not None and d.weights != d.risk.before for d in on.values())                            # it cut every one of them
+    S.RISK_ON = False
+    try:
+        assert S.book_rules() == [S.LIMITS_RULE] and all(s.rules()[-1] == S.LIMITS_RULE for s in S.STRATEGIES.values())
+        for sid, s in S.STRATEGIES.items():
+            off = s.decide(v, book=DOWN)
+            assert off.risk is None and off.weights == on[sid].risk.before                                        # exactly the weights before risk
+            assert all(th["weight"] == th["weight_before_risk"] == off.weights[t] for t, th in off.theses.items())
+            assert "risk officer" not in json.dumps(off.theses) and "Before risk" not in json.dumps(off.theses)
+            forced = s.decide(v, False, book=DOWN, risk=True)                                                     # the flag wins over the switch
+            assert forced.weights == on[sid].weights and forced.risk == on[sid].risk
+    finally:
+        S.RISK_ON = True
+    assert S.get("trend").decide(v, False, book=DOWN).weights == on["trend"].weights
+
+
+def test_what_the_desks_say_matches_the_weight_after_risk():
+    frames = rough()
+    size = re.compile(r"([+-]?\d+(?:\.\d+)?)% of the room")
+    for n in (420, 470):
+        v = view_at(frames, n)
+        for s in every_variant():
+            d = s.decide(v, book=DOWN)
+            assert any(d.risk.before[t] != d.weights[t] for t in TECH), s.id                                      # something was cut
+            for t, th in d.theses.items():
+                w, b, md = d.weights[t], d.risk.before[t], th["desk"]["md"]
+                assert th["weight"] == w and th["weight_before_risk"] == b and th["strategy"] == s.id
+                assert ["Target", f"{w * 100:+.1f}% of the room"] in md["rows"]
+                cut = f"The strategy asked for {abs(b) * 100:.1f}% and the risk officer cut it to {abs(w) * 100:.1f}%."
+                assert (md["say"].endswith(cut) and cut in md["lines"] and ["Before risk", f"{b * 100:+.1f}% of the room"] in md["rows"]) == (b != w)
+                if b == w:
+                    assert "risk officer" not in md["say"] and not any(r[0] == "Before risk" for r in md["rows"])
+                if s.id != "house":                                                                               # the call is the weight the book trades
+                    assert th["stance"] == ("LONG" if w > 0 else "SHORT" if w < 0 else "WATCH")
+                    assert th["conviction"] == int(min(5, max(1, round(abs(w) / F.MAX_NAME * 5))))
+                    assert (f"{th['stance']} {t} at {abs(w) * 100:.0f}% of the room." in md["say"]) == (w != 0)
+                else:
+                    assert (th["stance"] == "WATCH") == (b == 0) and (w > 0) == (th["stance"] == "LONG") and (w < 0) == (th["stance"] == "SHORT")
+                for desk in ("tape", "book", "md"):                                                               # every size said anywhere is the final one,
+                    said = [th["desk"][desk]["say"], *th["desk"][desk]["lines"]] + [f"{a}: {x}" for a, x in th["desk"][desk]["rows"]]
+                    for line in said:                                                                             # or is labelled as before risk
+                        for x in size.findall(line):
+                            assert line.startswith("Before risk: ") or abs(float(x)) in (round(abs(w) * 100), round(abs(w) * 100, 1)), (s.id, t, line)
+                        assert "holds 15%" not in line and "held at 15%" not in line and "is short 15%" not in line, (s.id, line)
+    held = S.get("equal").decide(view_at(frames, 470), book=DOWN)
+    assert held.weights["AAPL"] == 0.0507 and held.theses["AAPL"]["desk"]["md"]["lines"][0] == "AAPL: held at 5% like the other five"
+    assert held.theses["AAPL"]["desk"]["md"]["say"].startswith("LONG AAPL at 5% of the room. Held at 5% like the other five.")
+
+
+def test_no_hindsight_a_different_future_changes_nothing_the_risk_officer_did():
+    frames = rough()
+    day = frames["SPY"].index[469]
+    v, later = view_at(frames, 470), view_at(fake.changed_after(frames, day), 470)
+    as_json = lambda d: json.dumps([d.weights, d.theses, dataclasses.asdict(d.risk)], sort_keys=True)
+    cut = 0
+    for s in every_variant():
+        for book in (None, DOWN, {"nav": 70.0, "peak": 100.0}):
+            a, b = s.decide(v, book=book), s.decide(later, book=book)
+            assert as_json(a) == as_json(b), s.id
+            cut += a.weights != a.risk.before
+    assert cut > 2 * len(every_variant())                          # and it was not idle while being watched
+    seen, real = [], K.review                                       # the risk officer is handed the strategy's own view and nothing else
+    K.review = lambda w, view, nav=None, peak=None: (seen.append((view, nav, peak)), real(w, view, nav, peak))[1]
+    try:
+        for s in every_variant():
+            s.decide(v, book=DOWN)
+    finally:
+        K.review = real
+    assert len(seen) == len(every_variant()) and all(view is v and (nav, peak) == (85.0, 100.0) for view, nav, peak in seen)
+    assert all(f.index[-1] <= day for f in v.frames.values())
+
+
+def test_a_target_that_is_not_a_number_is_refused_before_it_can_become_a_position():
+    v = view_at(rough(), 470)
+    for bad in (float("nan"), float("inf"), None, "lots"):
+        class Broken(S.Strategy):
+            def weights(self, view, bad=bad):
+                return {"AAPL": 0.1, "MSFT": bad, "AMD": bad}
+        for risk in (True, False):
+            try:
+                Broken().decide(v, False, risk=risk)
+                assert False, "a target that is not a number must be refused"
+            except S.Refused as e:
+                assert isinstance(e, ValueError) and "AMD, MSFT" in str(e) and "does not trade" in str(e)
+    assert F.apply_limits({"MSFT": float("nan")}) == {"MSFT": F.MAX_NAME}                # why: the limits alone would have made it a full position
 
 
 if __name__ == "__main__":
